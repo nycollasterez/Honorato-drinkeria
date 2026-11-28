@@ -89,11 +89,6 @@
   margin: 0mm;
 }
 
-@page thermal {
-  size: 80mm auto;
-  margin: 0mm;
-}
-
 @media print {
   /* Oculta rigorosamente elementos marcados com no-print */
   .no-print {
@@ -130,7 +125,6 @@
   }
 
   body.printing-thermal-only #thermal-print-root {
-    page: thermal;
     display: block !important;
     visibility: visible !important;
     position: static !important;
