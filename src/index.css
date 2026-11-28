@@ -99,61 +99,40 @@
     margin: 0 !important;
     padding: 0 !important;
     background: #ffffff !important;
+    background-color: #ffffff !important;
     color: #000000 !important;
     width: 100% !important;
-    min-width: 100% !important;
     height: auto !important;
     overflow: visible !important;
     -webkit-print-color-adjust: exact !important;
     print-color-adjust: exact !important;
   }
 
-  /* Oculta todo o resto da aplicação durante a impressão do cupom térmico */
-  body.printing-thermal-receipt nav,
-  body.printing-thermal-receipt header,
-  body.printing-thermal-receipt main,
-  body.printing-thermal-receipt #root > *:not(:has(#thermal-receipt)) {
-    display: none !important;
+  /* Oculta rigorosamente todos os elementos da página usando visibility */
+  body * {
+    visibility: hidden !important;
   }
 
-  body.printing-thermal-receipt,
-  body:has(#thermal-receipt) {
-    background: #ffffff !important;
+  /* Torna visível APENAS o cupom térmico e o relatório A4 */
+  #thermal-receipt,
+  #thermal-receipt *,
+  .a4-sheet,
+  .a4-sheet * {
+    visibility: visible !important;
   }
 
-  /* Remove o modal fixo e centralização flex que espremiam o cupom em uma linha vertical */
-  .receipt-modal-backdrop {
-    position: static !important;
-    inset: auto !important;
-    display: block !important;
-    background: transparent !important;
-    backdrop-filter: none !important;
-    padding: 0 !important;
-    margin: 0 !important;
-    width: 100% !important;
-    height: auto !important;
-    overflow: visible !important;
-  }
-
-  .receipt-modal-card {
-    position: static !important;
-    background: transparent !important;
-    border: none !important;
-    box-shadow: none !important;
-    padding: 0 !important;
-    margin: 0 !important;
-    width: 100% !important;
-    max-width: 100% !important;
-  }
-
-  /* Cupom Térmico POS-80 (80mm com 72mm de área de impressão útil) */
+  /* Cupom Térmico POS-80 (80mm com 72mm de área de impressão útil alinhado ao topo-esquerdo da bobina) */
   #thermal-receipt {
+    position: absolute !important;
+    left: 0 !important;
+    top: 0 !important;
     display: block !important;
     width: 72mm !important;
     max-width: 72mm !important;
-    margin: 0 auto !important;
-    padding: 2mm 1mm !important;
+    margin: 0 !important;
+    padding: 2mm 2mm !important;
     background: #ffffff !important;
+    background-color: #ffffff !important;
     color: #000000 !important;
     border: none !important;
     box-shadow: none !important;
@@ -164,9 +143,11 @@
     overflow: visible !important;
   }
 
+  /* Todos os textos e caixas internas em preto e branco */
   #thermal-receipt * {
     color: #000000 !important;
-    background-color: transparent !important;
+    background: #ffffff !important;
+    background-color: #ffffff !important;
     border-color: #000000 !important;
     box-shadow: none !important;
     text-shadow: none !important;
@@ -187,23 +168,11 @@
     margin-bottom: 2mm !important;
   }
 
-  #thermal-receipt .text-white,
-  #thermal-receipt .text-neutral-200,
-  #thermal-receipt .text-neutral-300,
-  #thermal-receipt .text-neutral-400,
-  #thermal-receipt .text-orange-400,
-  #thermal-receipt .text-emerald-400 {
-    color: #000000 !important;
-  }
-
-  #thermal-receipt span,
-  #thermal-receipt div,
-  #thermal-receipt p {
-    background: transparent !important;
-  }
-
   /* Relatório Gerencial A4 */
   .a4-sheet {
+    position: absolute !important;
+    left: 0 !important;
+    top: 0 !important;
     box-shadow: none !important;
     border: none !important;
     margin: 0 auto !important;

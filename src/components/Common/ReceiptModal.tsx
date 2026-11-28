@@ -134,7 +134,7 @@ export const ReceiptModal: React.FC<ReceiptModalProps> = ({
         </div>
 
         {/* Printable Thermal Receipt Container */}
-        <div id="thermal-receipt" className="space-y-4 font-mono text-xs text-neutral-200 bg-[#0c1122] p-4 border border-[#253257] rounded-lg">
+        <div id="thermal-receipt" className="space-y-4 font-mono text-xs text-neutral-200 bg-[#0c1122] print:bg-white print:text-black print:border-none print:shadow-none print:p-1 p-4 border border-[#253257] rounded-lg">
           {/* Header */}
           <div className="text-center pb-3 border-b border-dashed border-[#253257] space-y-1">
             <h2 className="font-brand text-lg font-bold tracking-widest text-white">
