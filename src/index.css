@@ -86,7 +86,7 @@
 }
 
 @media print {
-  /* Oculta elementos marcados com no-print */
+  /* Oculta rigorosamente elementos marcados com no-print */
   .no-print {
     display: none !important;
   }
@@ -94,7 +94,7 @@
     display: block !important;
   }
 
-  /* Reset global de impressão limpa */
+  /* Reset global absoluto de impressão limpa */
   html, body {
     margin: 0 !important;
     padding: 0 !important;
@@ -108,29 +108,50 @@
     print-color-adjust: exact !important;
   }
 
-  /* Oculta rigorosamente todos os elementos da página usando visibility */
+  /* Zera cores de fundo em todos os contêineres raiz para evitar blocos pretos */
+  #root,
+  main,
+  header,
+  nav,
+  aside,
+  footer {
+    background: transparent !important;
+    background-color: transparent !important;
+    box-shadow: none !important;
+  }
+
+  /* Oculta todos os elementos visuais comuns da aplicação */
   body * {
     visibility: hidden !important;
   }
 
-  /* Torna visível APENAS o cupom térmico e o relatório A4 */
+  /* Torna visíveis APENAS as áreas autorizadas de impressão */
   #thermal-receipt,
   #thermal-receipt *,
+  #thermal-manager-report,
+  #thermal-manager-report *,
+  #thermal-cash-report,
+  #thermal-cash-report *,
+  .thermal-print-area,
+  .thermal-print-area *,
   .a4-sheet,
   .a4-sheet * {
     visibility: visible !important;
   }
 
-  /* Cupom Térmico POS-80 (80mm com 72mm de área de impressão útil alinhado ao topo-esquerdo da bobina) */
-  #thermal-receipt {
-    position: absolute !important;
+  /* Quando imprimindo na bobina térmica (POS-80: 80mm com 72mm de impressão útil) */
+  #thermal-receipt,
+  #thermal-manager-report,
+  #thermal-cash-report,
+  .thermal-print-area {
+    position: fixed !important;
     left: 0 !important;
     top: 0 !important;
     display: block !important;
     width: 72mm !important;
     max-width: 72mm !important;
     margin: 0 !important;
-    padding: 2mm 2mm !important;
+    padding: 2mm 2.5mm !important;
     background: #ffffff !important;
     background-color: #ffffff !important;
     color: #000000 !important;
@@ -140,20 +161,26 @@
     font-family: 'Courier New', Courier, monospace !important;
     font-size: 11px !important;
     line-height: 1.25 !important;
+    z-index: 9999999 !important;
     overflow: visible !important;
   }
 
-  /* Todos os textos e caixas internas em preto e branco */
-  #thermal-receipt * {
+  /* Garante texto 100% preto nítido e fundo transparente para queimar perfeitamente no papel térmico */
+  #thermal-receipt *,
+  #thermal-manager-report *,
+  #thermal-cash-report *,
+  .thermal-print-area * {
     color: #000000 !important;
-    background: #ffffff !important;
-    background-color: #ffffff !important;
+    background: transparent !important;
+    background-color: transparent !important;
     border-color: #000000 !important;
     box-shadow: none !important;
     text-shadow: none !important;
   }
 
-  #thermal-receipt h2 {
+  #thermal-receipt h2,
+  #thermal-manager-report h2,
+  #thermal-cash-report h2 {
     font-size: 15px !important;
     font-weight: 900 !important;
     text-align: center !important;
@@ -162,14 +189,33 @@
     color: #000000 !important;
   }
 
-  #thermal-receipt .border-dashed {
+  .border-dashed {
     border-bottom: 1px dashed #000000 !important;
     padding-bottom: 2mm !important;
     margin-bottom: 2mm !important;
   }
 
-  /* Relatório Gerencial A4 */
-  .a4-sheet {
+  /* Remove sombras e fundos escuros do modal para não vazar nada na impressão */
+  .receipt-modal-backdrop,
+  .receipt-modal-card {
+    position: static !important;
+    background: transparent !important;
+    background-color: transparent !important;
+    border: none !important;
+    box-shadow: none !important;
+    padding: 0 !important;
+    margin: 0 !important;
+  }
+
+  /* Se estiver imprimindo especificamente o relatório térmico, esconde a folha A4 */
+  body.printing-thermal-receipt .a4-sheet,
+  body.printing-thermal-report .a4-sheet {
+    display: none !important;
+    visibility: hidden !important;
+  }
+
+  /* Relatório Gerencial A4 (Para impressão em sulfite A4 ou salvar como PDF) */
+  body:not(.printing-thermal-receipt):not(.printing-thermal-report) .a4-sheet {
     position: absolute !important;
     left: 0 !important;
     top: 0 !important;

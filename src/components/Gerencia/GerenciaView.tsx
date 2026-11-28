@@ -1,4 +1,4 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect } from 'react';
 import { useApp } from '../../context/AppContext';
 import { UserRole, DailyClosingReport } from '../../types';
 import {
@@ -403,8 +403,33 @@ export const GerenciaView: React.FC = () => {
     }
   };
 
+  useEffect(() => {
+    const handleAfterPrint = () => {
+      document.body.classList.remove('printing-thermal-report');
+      document.body.classList.remove('printing-thermal-receipt');
+    };
+    window.addEventListener('afterprint', handleAfterPrint);
+    return () => {
+      window.removeEventListener('afterprint', handleAfterPrint);
+      document.body.classList.remove('printing-thermal-report');
+      document.body.classList.remove('printing-thermal-receipt');
+    };
+  }, []);
+
   const handlePrintA4 = () => {
-    window.print();
+    document.body.classList.remove('printing-thermal-report');
+    document.body.classList.remove('printing-thermal-receipt');
+    setTimeout(() => {
+      window.print();
+    }, 50);
+  };
+
+  const handlePrintThermal = () => {
+    document.body.classList.remove('printing-thermal-receipt');
+    document.body.classList.add('printing-thermal-report');
+    setTimeout(() => {
+      window.print();
+    }, 50);
   };
 
   return (
@@ -912,11 +937,21 @@ export const GerenciaView: React.FC = () => {
                 </button>
 
                 <button
-                  onClick={handlePrintA4}
-                  className="px-3.5 py-1.5 bg-[#ff5a1f] text-white shadow-md shadow-[#ff5a1f]/30 font-bold font-bold uppercase tracking-wider flex items-center gap-1.5 hover:bg-neutral-200 cursor-pointer shadow text-xs"
+                  onClick={handlePrintThermal}
+                  className="px-3.5 py-1.5 bg-emerald-600 hover:bg-emerald-500 text-white font-bold uppercase tracking-wider flex items-center gap-1.5 cursor-pointer shadow text-xs"
+                  title="Imprimir na bobina térmica 80mm da impressora POS-80"
                 >
                   <Printer className="w-3.5 h-3.5" />
-                  <span>Imprimir PDF (A4)</span>
+                  <span>Imprimir Térmica (80mm)</span>
+                </button>
+
+                <button
+                  onClick={handlePrintA4}
+                  className="px-3.5 py-1.5 bg-[#ff5a1f] text-white shadow-md shadow-[#ff5a1f]/30 font-bold uppercase tracking-wider flex items-center gap-1.5 hover:bg-orange-600 cursor-pointer shadow text-xs"
+                  title="Imprimir em folha A4 ou salvar em PDF"
+                >
+                  <Printer className="w-3.5 h-3.5" />
+                  <span>Imprimir A4 / PDF</span>
                 </button>
               </div>
             </div>
@@ -1143,6 +1178,82 @@ export const GerenciaView: React.FC = () => {
                       <p className="text-[10px] text-neutral-600">Pompéia Drinkeria</p>
                     </div>
                   </div>
+                </div>
+              </div>
+
+              {/* Cupom Térmico 80mm para Bobina POS-80 */}
+              <div
+                id="thermal-manager-report"
+                className="thermal-print-area hidden space-y-3 font-mono text-xs text-black bg-white p-2"
+              >
+                <div className="text-center pb-2 border-b border-dashed border-black space-y-1">
+                  <h2 className="font-bold text-base tracking-widest">POMPÉIA DRINKERIA</h2>
+                  <p className="text-[10px] uppercase font-bold">RELATÓRIO GERENCIAL</p>
+                  <p className="text-[10px] font-bold text-neutral-800">{activeReportData.periodName}</p>
+                  <p className="text-[9px]">
+                    Emissão: {new Date().toLocaleDateString('pt-BR')} às {new Date().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}
+                  </p>
+                  <p className="text-[9px]">Responsável: {activeReportData.closedBy}</p>
+                </div>
+
+                <div className="py-2 border-b border-dashed border-black space-y-1 text-xs">
+                  <div className="flex justify-between">
+                    <span>Faturamento Bruto:</span>
+                    <span className="font-bold">{formatPrice(activeReportData.totalRevenue)}</span>
+                  </div>
+                  <div className="flex justify-between">
+                    <span>Comandas Pagas:</span>
+                    <span className="font-bold">{activeReportData.comandasCount}</span>
+                  </div>
+                  <div className="flex justify-between">
+                    <span>Ticket Médio:</span>
+                    <span className="font-bold">{formatPrice(activeReportData.ticketMedio)}</span>
+                  </div>
+                  <div className="flex justify-between">
+                    <span>Serviço (10%):</span>
+                    <span className="font-bold">{formatPrice(activeReportData.serviceCharge)}</span>
+                  </div>
+                </div>
+
+                <div className="py-2 border-b border-dashed border-black space-y-1 text-xs">
+                  <p className="font-bold text-[10px] uppercase">FORMAS DE PAGAMENTO</p>
+                  {paymentBreakdown.map((pm) => (
+                    <div key={pm.key} className="flex justify-between">
+                      <span>{pm.label}:</span>
+                      <span className="font-bold">{formatPrice(pm.amount)} ({pm.pct}%)</span>
+                    </div>
+                  ))}
+                </div>
+
+                {(reportPeriod === 'hoje' || reportPeriod === 'ontem' || reportPeriod === 'historico') && (
+                  <div className="py-2 border-b border-dashed border-black space-y-1 text-xs">
+                    <p className="font-bold text-[10px] uppercase">CONCILIAÇÃO DA GAVETA</p>
+                    <div className="flex justify-between">
+                      <span>Fundo Abertura:</span>
+                      <span>{formatPrice(activeReportData.initialCash)}</span>
+                    </div>
+                    <div className="flex justify-between">
+                      <span>Vendas Dinheiro:</span>
+                      <span>{formatPrice(activeReportData.payments.dinheiro)}</span>
+                    </div>
+                    <div className="flex justify-between">
+                      <span>Suprimentos (+):</span>
+                      <span>{formatPrice(activeReportData.suprimentos)}</span>
+                    </div>
+                    <div className="flex justify-between">
+                      <span>Sangrias (-):</span>
+                      <span>-{formatPrice(activeReportData.sangrias)}</span>
+                    </div>
+                    <div className="flex justify-between font-bold border-t border-dashed border-black pt-1">
+                      <span>SALDO GAVETA:</span>
+                      <span>{formatPrice(activeReportData.cashDrawerTotal)}</span>
+                    </div>
+                  </div>
+                )}
+
+                <div className="pt-4 pb-2 space-y-3 text-center">
+                  <div className="pt-6 border-b border-black max-w-[200px] mx-auto" />
+                  <p className="text-[9px] uppercase">Assinatura da Gerência</p>
                 </div>
               </div>
             </div>

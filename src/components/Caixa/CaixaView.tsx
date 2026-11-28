@@ -1,4 +1,4 @@
-import React, { useState, useMemo, useRef } from 'react';
+import React, { useState, useMemo, useRef, useEffect } from 'react';
 import { useApp } from '../../context/AppContext';
 import { Comanda, PaymentMethod, PaymentSplit, EstablishmentReceipt } from '../../types';
 import { CATEGORY_LABELS } from '../../data/initialData';
@@ -93,6 +93,24 @@ export const CaixaView: React.FC = () => {
     const name = cmd.customerName.trim();
     if (!name || /^mesa(\s*\d+)?$/i.test(name)) return null;
     return name;
+  };
+
+  useEffect(() => {
+    const handleAfterPrint = () => {
+      document.body.classList.remove('printing-thermal-receipt');
+    };
+    window.addEventListener('afterprint', handleAfterPrint);
+    return () => {
+      window.removeEventListener('afterprint', handleAfterPrint);
+      document.body.classList.remove('printing-thermal-receipt');
+    };
+  }, []);
+
+  const handlePrintCloseShift = () => {
+    document.body.classList.add('printing-thermal-receipt');
+    setTimeout(() => {
+      window.print();
+    }, 50);
   };
 
   // Open & closing comandas ready for checkout
@@ -1350,8 +1368,9 @@ export const CaixaView: React.FC = () => {
 
             <div className="pt-4 flex gap-3">
               <button
-                onClick={() => window.print()}
+                onClick={handlePrintCloseShift}
                 className="w-1/2 py-3 border border-[#253257] bg-[#1a2342] hover:bg-[#202b50] text-xs font-semibold text-white flex items-center justify-center gap-2 rounded cursor-pointer transition-colors"
+                title="Imprimir comprovante de fechamento na impressora térmica POS-80"
               >
                 <Printer className="w-4 h-4" />
                 <span>Imprimir Relatório</span>
@@ -1383,6 +1402,67 @@ export const CaixaView: React.FC = () => {
               >
                 Encerrar Turno de Caixa
               </button>
+            </div>
+
+            {/* Cupom Térmico 80mm de Fechamento do Caixa para POS-80 */}
+            <div
+              id="thermal-cash-report"
+              className="thermal-print-area hidden space-y-3 font-mono text-xs text-black bg-white p-2"
+            >
+              <div className="text-center pb-2 border-b border-dashed border-black space-y-1">
+                <h2 className="font-bold text-base tracking-widest">POMPÉIA DRINKERIA</h2>
+                <p className="text-[10px] uppercase font-bold">FECHAMENTO DE CAIXA</p>
+                <p className="text-[9px]">
+                  Emissão: {new Date().toLocaleDateString('pt-BR')} às {new Date().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}
+                </p>
+                <p className="text-[9px]">Sessão: {cashRegister.sessionId || 'Turno Atual'}</p>
+                <p className="text-[9px]">Operador: {cashRegister.openedBy || 'Operador do Caixa'}</p>
+              </div>
+
+              <div className="py-2 border-b border-dashed border-black space-y-1 text-xs">
+                <div className="flex justify-between">
+                  <span>Fundo Abertura:</span>
+                  <span className="font-bold">{formatPrice(cashRegister.initialCash)}</span>
+                </div>
+                <div className="flex justify-between">
+                  <span>Vendas PIX:</span>
+                  <span>{formatPrice(cashRegister.byPaymentMethod.pix)}</span>
+                </div>
+                <div className="flex justify-between">
+                  <span>Vendas Débito:</span>
+                  <span>{formatPrice(cashRegister.byPaymentMethod.cartao_debito)}</span>
+                </div>
+                <div className="flex justify-between">
+                  <span>Vendas Crédito:</span>
+                  <span>{formatPrice(cashRegister.byPaymentMethod.cartao_credito)}</span>
+                </div>
+                <div className="flex justify-between">
+                  <span>Vendas Dinheiro:</span>
+                  <span>{formatPrice(cashRegister.byPaymentMethod.dinheiro)}</span>
+                </div>
+                {cashRegister.totalServiceCharge > 0 && (
+                  <div className="flex justify-between">
+                    <span>Taxa de Serviço (10%):</span>
+                    <span>{formatPrice(cashRegister.totalServiceCharge)}</span>
+                  </div>
+                )}
+              </div>
+
+              <div className="py-2 border-b border-dashed border-black space-y-1 text-xs">
+                <div className="flex justify-between font-bold text-sm">
+                  <span>FATURAMENTO TURNO:</span>
+                  <span>{formatPrice(cashRegister.totalRevenue)}</span>
+                </div>
+                <div className="flex justify-between font-bold">
+                  <span>SALDO EM GAVETA:</span>
+                  <span>{formatPrice(cashRegister.currentCashBalance)}</span>
+                </div>
+              </div>
+
+              <div className="pt-4 pb-2 space-y-3 text-center">
+                <div className="pt-6 border-b border-black max-w-[200px] mx-auto" />
+                <p className="text-[9px] uppercase">Assinatura do Operador</p>
+              </div>
             </div>
           </div>
         )}
