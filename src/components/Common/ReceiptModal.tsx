@@ -54,8 +54,23 @@ export const ReceiptModal: React.FC<ReceiptModalProps> = ({
 
   const customerDisplayName = getCustomerDisplayName(comanda);
 
+  useEffect(() => {
+    const handleAfterPrint = () => {
+      document.body.classList.remove('printing-thermal-receipt');
+    };
+    window.addEventListener('afterprint', handleAfterPrint);
+    return () => {
+      window.removeEventListener('afterprint', handleAfterPrint);
+      document.body.classList.remove('printing-thermal-receipt');
+    };
+  }, []);
+
   const handlePrint = () => {
-    window.print();
+    document.body.classList.add('printing-thermal-receipt');
+    // Timeout para permitir que o navegador aplique a classe antes de disparar o print
+    setTimeout(() => {
+      window.print();
+    }, 50);
   };
 
   const handleShareSummary = () => {
@@ -80,8 +95,8 @@ export const ReceiptModal: React.FC<ReceiptModalProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-50 bg-[#0c1122]/90 backdrop-blur-sm flex items-start sm:items-center justify-center p-2.5 sm:p-4 overflow-y-auto overflow-x-hidden pt-4 sm:pt-6 pb-6">
-      <div className="relative w-full max-w-md bg-[#13192f] border border-[#253257] p-4 sm:p-6 shadow-2xl text-white my-auto space-y-4 rounded-xl box-border">
+    <div className="receipt-modal-backdrop fixed inset-0 z-50 bg-[#0c1122]/90 backdrop-blur-sm flex items-start sm:items-center justify-center p-2.5 sm:p-4 overflow-y-auto overflow-x-hidden pt-4 sm:pt-6 pb-6">
+      <div className="receipt-modal-card relative w-full max-w-md bg-[#13192f] border border-[#253257] p-4 sm:p-6 shadow-2xl text-white my-auto space-y-4 rounded-xl box-border">
         {/* Close Button */}
         <button
           onClick={onClose}
