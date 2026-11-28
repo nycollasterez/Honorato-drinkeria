@@ -1,4 +1,4 @@
-const AGENT_URLS = ['http://127.0.0.1:19191', 'http://localhost:19191'];
+const AGENT_URLS = ['http://localhost:19191', 'http://127.0.0.1:19191'];
 
 /**
  * Tenta enviar comandos ESC/POS diretamente para o Agente de Impressão Local (POS-80).
@@ -8,7 +8,7 @@ export async function sendToLocalPrintAgent(rawBase64: string, printerName = 'PO
   for (const baseUrl of AGENT_URLS) {
     try {
       const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), 1200);
+      const timer = setTimeout(() => controller.abort(), 2500);
       const res = await fetch(`${baseUrl}/print`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -18,10 +18,13 @@ export async function sendToLocalPrintAgent(rawBase64: string, printerName = 'PO
       clearTimeout(timer);
       if (res.ok) {
         const data = await res.json().catch(() => null);
-        if (data?.success) return true;
+        if (data?.success) {
+          console.info(`[POS-80] Cupom impresso diretamente via Agente (${baseUrl})`);
+          return true;
+        }
       }
-    } catch {
-      // Agente não está ativo neste endpoint; tenta o próximo ou usa fallback
+    } catch (err) {
+      console.warn(`[POS-80] Agente indisponível em ${baseUrl}:`, err);
     }
   }
   return false;
