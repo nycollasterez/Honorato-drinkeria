@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { Comanda, PaymentMethod } from '../../types';
 import { Printer, X, Users, Check, Share2, ShieldCheck, Clock, FileText } from 'lucide-react';
 
