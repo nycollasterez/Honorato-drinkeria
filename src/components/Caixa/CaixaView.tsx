@@ -4,7 +4,8 @@ import { Comanda, PaymentMethod, PaymentSplit, EstablishmentReceipt } from '../.
 import { CATEGORY_LABELS } from '../../data/initialData';
 import { ReceiptModal } from '../Common/ReceiptModal';
 import { ComandasHistoryModal } from '../Comandas/ComandasHistoryModal';
-import { printThermalElement } from '../../utils/thermalPrint';
+import { printThermalSmart } from '../../utils/thermalPrint';
+import { buildCashClosingEscPos } from '../../utils/escpos';
 import {
   CreditCard,
   QrCode,
@@ -107,8 +108,9 @@ export const CaixaView: React.FC = () => {
     };
   }, []);
 
-  const handlePrintCloseShift = () => {
-    printThermalElement('thermal-cash-report');
+  const handlePrintCloseShift = async () => {
+    const rawBase64 = buildCashClosingEscPos(cashRegister);
+    await printThermalSmart('thermal-cash-report', rawBase64);
   };
 
   // Open & closing comandas ready for checkout

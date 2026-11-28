@@ -1,7 +1,35 @@
+const AGENT_URLS = ['http://127.0.0.1:19191', 'http://localhost:19191'];
+
+/**
+ * Tenta enviar comandos ESC/POS diretamente para o Agente de Impressão Local (POS-80).
+ * Retorna true se imprimiu silenciosamente na impressora térmica, ou false se o agente não estiver rodando.
+ */
+export async function sendToLocalPrintAgent(rawBase64: string, printerName = 'POS-80'): Promise<boolean> {
+  for (const baseUrl of AGENT_URLS) {
+    try {
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 1200);
+      const res = await fetch(`${baseUrl}/print`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ printerName, rawBase64 }),
+        signal: controller.signal,
+      });
+      clearTimeout(timer);
+      if (res.ok) {
+        const data = await res.json().catch(() => null);
+        if (data?.success) return true;
+      }
+    } catch {
+      // Agente não está ativo neste endpoint; tenta o próximo ou usa fallback
+    }
+  }
+  return false;
+}
+
 /**
  * Isola o conteúdo do cupom/relatório térmico diretamente no body (#thermal-print-root)
- * e oculta o #root durante a impressão, garantindo que a altura da página seja
- * exatamente o tamanho do cupom (sem desperdiçar papel da bobina).
+ * e oculta o #root durante a impressão padrão do navegador (fallback quando o agente não está ativo).
  */
 export function printThermalElement(elementId: string): void {
   const source = document.getElementById(elementId);
@@ -39,4 +67,16 @@ export function printThermalElement(elementId: string): void {
   setTimeout(() => {
     window.print();
   }, 60);
+}
+
+/**
+ * Tenta imprimir direto via Agente ESC/POS; se não estiver rodando neste dispositivo, usa o fallback HTML.
+ */
+export async function printThermalSmart(elementId: string, rawBase64: string): Promise<'agent' | 'browser'> {
+  const printedByAgent = await sendToLocalPrintAgent(rawBase64);
+  if (printedByAgent) {
+    return 'agent';
+  }
+  printThermalElement(elementId);
+  return 'browser';
 }

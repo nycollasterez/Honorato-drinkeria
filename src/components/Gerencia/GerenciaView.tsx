@@ -23,7 +23,8 @@ import {
   Image as ImageIcon,
 } from 'lucide-react';
 import { ImageUploader } from '../Common/ImageUploader';
-import { printThermalElement } from '../../utils/thermalPrint';
+import { printThermalSmart } from '../../utils/thermalPrint';
+import { buildManagerReportEscPos } from '../../utils/escpos';
 
 export const GerenciaView: React.FC = () => {
   const {
@@ -425,8 +426,10 @@ export const GerenciaView: React.FC = () => {
     }, 50);
   };
 
-  const handlePrintThermal = () => {
-    printThermalElement('thermal-manager-report');
+  const handlePrintThermal = async () => {
+    const showDrawer = reportPeriod === 'hoje' || reportPeriod === 'ontem' || reportPeriod === 'historico';
+    const rawBase64 = buildManagerReportEscPos(activeReportData, paymentBreakdown, showDrawer);
+    await printThermalSmart('thermal-manager-report', rawBase64);
   };
 
   return (

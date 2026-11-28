@@ -1,0 +1,20 @@
+================================================================
+  AGENTE DE IMPRESSAO DIRETA ESC/POS - POMPEIA DRINKERIA
+================================================================
+
+Copie esta pasta (Agente_Impressao_POS80) para o computador
+do caixa da Drinkeria (ex: em C:\Agente_Impressao_POS80).
+
+COMO INSTALAR NO PC DA DRINKERIA (FAZER APENAS 1 VEZ):
+1. Certifique-se de que a impressora termica POS-80 esteja ligada
+   e instalada no Windows (com nome contendo POS-80 ou como padrao).
+2. De dois cliques em: Instalar_Inicio_Automatico.bat
+   (Isso configura o agente para ligar sozinho com o Windows
+   e ja o inicia em segundo plano!)
+3. Pronto! Abra o site da Drinkeria no Google Chrome normal e
+   clique em Imprimir. O cupom vai sair direto na POS-80,
+   no tamanho exato do pedido e com corte automatico!
+
+(Se quiser testar vendo a janela no modo console, basta dar
+dois cliques em: Iniciar_Agente_POS80.bat)
+================================================================
