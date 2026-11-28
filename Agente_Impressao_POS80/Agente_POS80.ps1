@@ -66,26 +66,31 @@ public class RawPrinterHelper {
 }
 "@
 
+Add-Type -AssemblyName System.Drawing
 Add-Type -TypeDefinition $csharpCode -Language CSharp
 
 function Resolve-TargetPrinter {
     param([string]$RequestedName)
-    $printers = Get-Printer -ErrorAction SilentlyContinue
-    if (-not $printers) { return $RequestedName }
+    $printers = [System.Drawing.Printing.PrinterSettings]::InstalledPrinters
+    if (-not $printers -or $printers.Count -eq 0) { return $RequestedName }
 
     if ($RequestedName) {
-        $exact = $printers | Where-Object { $_.Name -eq $RequestedName } | Select-Object -First 1
-        if ($exact) { return $exact.Name }
+        foreach ($p in $printers) {
+            if ($p -eq $RequestedName) { return $p }
+        }
     }
 
-    $posMatch = $printers | Where-Object { $_.Name -match "POS-80|POS80|ZPrinter|80mm|Thermal" } | Select-Object -First 1
-    if ($posMatch) { return $posMatch.Name }
+    foreach ($p in $printers) {
+        if ($p -match "POS-80|POS80|ZPrinter|80mm|Thermal") { return $p }
+    }
 
-    $defaultP = $printers | Where-Object { $_.Default -eq $true } | Select-Object -First 1
-    if ($defaultP) { return $defaultP.Name }
+    $defaultSettings = New-Object System.Drawing.Printing.PrinterSettings
+    if ($defaultSettings.PrinterName) { return $defaultSettings.PrinterName }
 
     return $RequestedName
 }
+
+$script:CachedPrinter = Resolve-TargetPrinter -RequestedName $DefaultPrinter
 
 $listener = New-Object System.Net.HttpListener
 $listener.Prefixes.Add("http://127.0.0.1:$Port/")
