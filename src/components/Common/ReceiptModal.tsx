@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { Comanda, PaymentMethod } from '../../types';
 import { Printer, X, Users, Check, Share2, ShieldCheck, Clock, FileText } from 'lucide-react';
+import { printThermalElement } from '../../utils/thermalPrint';
 
 interface ReceiptModalProps {
   comanda: Comanda;
@@ -66,11 +67,7 @@ export const ReceiptModal: React.FC<ReceiptModalProps> = ({
   }, []);
 
   const handlePrint = () => {
-    document.body.classList.add('printing-thermal-receipt');
-    // Timeout para permitir que o navegador aplique a classe antes de disparar o print
-    setTimeout(() => {
-      window.print();
-    }, 50);
+    printThermalElement('thermal-receipt');
   };
 
   const handleShareSummary = () => {

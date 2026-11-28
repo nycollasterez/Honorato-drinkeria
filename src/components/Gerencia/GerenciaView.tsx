@@ -23,6 +23,7 @@ import {
   Image as ImageIcon,
 } from 'lucide-react';
 import { ImageUploader } from '../Common/ImageUploader';
+import { printThermalElement } from '../../utils/thermalPrint';
 
 export const GerenciaView: React.FC = () => {
   const {
@@ -425,11 +426,7 @@ export const GerenciaView: React.FC = () => {
   };
 
   const handlePrintThermal = () => {
-    document.body.classList.remove('printing-thermal-receipt');
-    document.body.classList.add('printing-thermal-report');
-    setTimeout(() => {
-      window.print();
-    }, 50);
+    printThermalElement('thermal-manager-report');
   };
 
   return (

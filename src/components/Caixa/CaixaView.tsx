@@ -4,6 +4,7 @@ import { Comanda, PaymentMethod, PaymentSplit, EstablishmentReceipt } from '../.
 import { CATEGORY_LABELS } from '../../data/initialData';
 import { ReceiptModal } from '../Common/ReceiptModal';
 import { ComandasHistoryModal } from '../Comandas/ComandasHistoryModal';
+import { printThermalElement } from '../../utils/thermalPrint';
 import {
   CreditCard,
   QrCode,
@@ -107,10 +108,7 @@ export const CaixaView: React.FC = () => {
   }, []);
 
   const handlePrintCloseShift = () => {
-    document.body.classList.add('printing-thermal-receipt');
-    setTimeout(() => {
-      window.print();
-    }, 50);
+    printThermalElement('thermal-cash-report');
   };
 
   // Open & closing comandas ready for checkout
