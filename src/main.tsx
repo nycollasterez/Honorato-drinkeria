@@ -55,6 +55,25 @@ if (typeof window !== 'undefined') {
   }
 }
 
+// 2.5 Limpeza única de entrega ao cliente (remove dados de teste do localStorage)
+if (typeof window !== 'undefined') {
+  try {
+    if (localStorage.getItem('honorato_delivery_reset_v1') !== 'done') {
+      const keysToRemove: string[] = [];
+      for (let i = 0; i < localStorage.length; i++) {
+        const k = localStorage.key(i);
+        if (k && k.startsWith('honorato_') && k !== 'honorato_auto_print_bar') {
+          keysToRemove.push(k);
+        }
+      }
+      keysToRemove.forEach((k) => localStorage.removeItem(k));
+      localStorage.setItem('honorato_delivery_reset_v1', 'done');
+    }
+  } catch {
+    // ignore
+  }
+}
+
 // 3. Prevenção de tela branca com tela de recuperação imediata
 if (typeof window !== 'undefined') {
   window.addEventListener('error', (event) => {
