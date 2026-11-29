@@ -1,6 +1,29 @@
 const AGENT_URLS = ['http://localhost:19191', 'http://127.0.0.1:19191'];
 
 /**
+ * Verifica se o Agente de Impressão Local POS-80 está ativo neste computador.
+ */
+export async function checkPrintAgentStatus(): Promise<{ active: boolean; printer?: string }> {
+  for (const baseUrl of AGENT_URLS) {
+    try {
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 1500);
+      const res = await fetch(`${baseUrl}/status`, { signal: controller.signal });
+      clearTimeout(timer);
+      if (res.ok) {
+        const data = await res.json().catch(() => null);
+        if (data?.success) {
+          return { active: true, printer: data.printer || 'POS-80' };
+        }
+      }
+    } catch {
+      // Tenta o próximo endpoint
+    }
+  }
+  return { active: false };
+}
+
+/**
  * Tenta enviar comandos ESC/POS diretamente para o Agente de Impressão Local (POS-80).
  * Retorna true se imprimiu silenciosamente na impressora térmica, ou false se o agente não estiver rodando.
  */

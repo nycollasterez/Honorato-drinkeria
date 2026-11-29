@@ -13,6 +13,7 @@ import {
 } from 'lucide-react';
 import { AppView, UserRole } from '../types';
 import { PompeiaLogo } from './Common/PompeiaLogo';
+import { AutoPrintBarMonitor } from './Common/AutoPrintBarMonitor';
 
 export const Navbar: React.FC = () => {
   const {
@@ -152,8 +153,10 @@ export const Navbar: React.FC = () => {
             </div>
           )}
 
-          {/* Right: Quick /cardapio button for Manager, User info & Logout */}
+          {/* Right: Auto-Print Bar Monitor, Quick /cardapio button, User info & Logout */}
           <div className="flex items-center gap-2.5">
+            <AutoPrintBarMonitor />
+
             {currentUser.role === 'admin' && (
               <a
                 href="./cardapio"

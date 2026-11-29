@@ -323,3 +323,60 @@ export function buildCashClosingEscPos(cashRegister: {
 
   return b.toBase64();
 }
+
+export function buildBarOrderEscPos(
+  comanda: Comanda,
+  newItems: Array<{ productName: string; quantity: number; notes?: string; addedBy?: string }>
+): string {
+  const b = new EscPosBuilder();
+  const now = new Date();
+  const customerName = comanda.customerName?.trim();
+  const displayCustomer = customerName && !/^mesa(\s*\d+)?$/i.test(customerName) ? customerName : null;
+  const waiter = newItems.find((i) => i.addedBy)?.addedBy || comanda.waiterName;
+
+  b.align('center')
+    .bold(true)
+    .size('tall')
+    .line('POMPEIA DRINKERIA')
+    .size('normal')
+    .line('*** PEDIDO PARA O BAR ***')
+    .bold(false)
+    .hr('=');
+
+  b.bold(true)
+    .size('large')
+    .align('center')
+    .line(`COMANDA ${comanda.number}`)
+    .size('normal')
+    .align('left')
+    .bold(false)
+    .row('Hora:', `${now.toLocaleDateString('pt-BR')} ${now.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}`);
+
+  if (displayCustomer) {
+    b.row('Cliente:', displayCustomer);
+  }
+  if (waiter) {
+    b.row('Garcom:', waiter);
+  }
+
+  b.hr('-');
+
+  for (const item of newItems) {
+    b.bold(true)
+      .size('tall')
+      .align('left')
+      .line(`${item.quantity}x ${item.productName}`)
+      .size('normal')
+      .bold(false);
+
+    if (item.notes) {
+      b.bold(true)
+        .line(`   OBS: ${item.notes}`)
+        .bold(false);
+    }
+  }
+
+  b.hr('=').cut();
+
+  return b.toBase64();
+}
