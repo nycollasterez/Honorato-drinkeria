@@ -122,12 +122,49 @@ if ($method === 'POST') {
         ]);
 
         $cashDelta = ($paymentMethod === 'dinheiro') ? $totalAmount : 0;
-        $pdo->query("UPDATE cash_register SET 
-            total_revenue = total_revenue + {$totalAmount},
-            current_cash_balance = current_cash_balance + {$cashDelta}
+        $cRow = $pdo->query("SELECT by_payment_method_json FROM cash_register WHERE id = 1")->fetch();
+        $byPm = json_decode($cRow['by_payment_method_json'] ?? '{}', true) ?: ['pix' => 0, 'cartao_credito' => 0, 'cartao_debito' => 0, 'dinheiro' => 0, 'misto' => 0];
+        $byPm[$paymentMethod] = ($byPm[$paymentMethod] ?? 0) + $totalAmount;
+        $byPmJson = json_encode($byPm, JSON_UNESCAPED_UNICODE);
+
+        $uStmt = $pdo->prepare("UPDATE cash_register SET 
+            total_revenue = total_revenue + ?,
+            current_cash_balance = current_cash_balance + ?,
+            by_payment_method_json = ?
             WHERE id = 1");
+        $uStmt->execute([$totalAmount, $cashDelta, $byPmJson]);
 
         sendResponse(['txId' => $txId, 'total' => $totalAmount, 'change' => $changeGiven]);
+    }
+
+    // 1B. Abrir Caixa
+    if ($action === 'abrir_caixa') {
+        $initialCash = (float)($data['initialCash'] ?? 0);
+        $sessionId = trim($data['sessionId'] ?? ('sess-' . round(microtime(true) * 1000)));
+        $emptyPm = '{"pix":0,"cartao_credito":0,"cartao_debito":0,"dinheiro":0,"misto":0}';
+        $now = date('Y-m-d H:i:s');
+
+        $exists = $pdo->query("SELECT COUNT(*) FROM cash_register WHERE id = 1")->fetchColumn();
+        if ((int)$exists === 0) {
+            $stmt = $pdo->prepare("INSERT INTO cash_register (id, is_open, opened_at, initial_cash, current_cash_balance, total_revenue, total_service_charge, by_payment_method_json) VALUES (1, 1, ?, ?, ?, 0.00, 0.00, ?)");
+            $stmt->execute([$now, $initialCash, $initialCash, $emptyPm]);
+        } else {
+            $stmt = $pdo->prepare("UPDATE cash_register SET is_open = 1, opened_at = ?, initial_cash = ?, current_cash_balance = ?, total_revenue = 0.00, total_service_charge = 0.00, by_payment_method_json = ? WHERE id = 1");
+            $stmt->execute([$now, $initialCash, $initialCash, $emptyPm]);
+        }
+
+        try {
+            $sStmt = $pdo->prepare("UPDATE cash_register SET session_id = ? WHERE id = 1");
+            $sStmt->execute([$sessionId]);
+        } catch (Exception $e) {}
+
+        sendResponse(['opened' => true, 'sessionId' => $sessionId, 'initialCash' => $initialCash]);
+    }
+
+    // 1C. Fechar Caixa (pausar/encerrar turno sem apagar histórico)
+    if ($action === 'fechar_caixa') {
+        $pdo->exec("UPDATE cash_register SET is_open = 0 WHERE id = 1");
+        sendResponse(['closed' => true]);
     }
 
     // 2. Sangria ou Suprimento

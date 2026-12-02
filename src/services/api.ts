@@ -341,11 +341,12 @@ export const hostgatorApi = {
     comandaId: string,
     paymentMethod: PaymentMethod,
     splits?: PaymentSplit[],
-    amountReceived?: number
+    amountReceived?: number,
+    discountAmount?: number
   ): Promise<boolean> {
     const res = await apiFetch('/comandas.php', {
       method: 'POST',
-      body: JSON.stringify({ action: 'close_and_pay', comandaId, paymentMethod, paymentSplits: splits, amountReceived }),
+      body: JSON.stringify({ action: 'close_and_pay', comandaId, paymentMethod, paymentSplits: splits, amountReceived, discountAmount }),
     });
     return !!res;
   },
@@ -390,6 +391,28 @@ export const hostgatorApi = {
     const res = await apiFetch('/caixa.php', {
       method: 'POST',
       body: JSON.stringify({ action: 'movimentacao', type, amount, description }),
+    });
+    return !!res;
+  },
+
+  /**
+   * Abrir turno de caixa no MySQL
+   */
+  async openCashRegister(initialCash: number, sessionId: string): Promise<boolean> {
+    const res = await apiFetch('/caixa.php', {
+      method: 'POST',
+      body: JSON.stringify({ action: 'abrir_caixa', initialCash, sessionId }),
+    });
+    return !!res;
+  },
+
+  /**
+   * Fechar turno de caixa no MySQL
+   */
+  async closeCashRegister(): Promise<boolean> {
+    const res = await apiFetch('/caixa.php', {
+      method: 'POST',
+      body: JSON.stringify({ action: 'fechar_caixa' }),
     });
     return !!res;
   },

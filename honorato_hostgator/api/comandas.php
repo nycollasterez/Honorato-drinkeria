@@ -221,7 +221,8 @@ if ($method === 'POST') {
         }
 
         $serviceCharge = $comanda['include_service_charge'] ? ($subtotal * 0.10) : 0.00;
-        $totalToPay = $subtotal + $serviceCharge;
+        $discountAmount = isset($data['discountAmount']) ? max(0, (float)$data['discountAmount']) : 0.00;
+        $totalToPay = max(0, $subtotal + $serviceCharge - $discountAmount);
         $changeGiven = ($paymentMethod === 'dinheiro' && $amountReceived && $amountReceived > $totalToPay) ? ($amountReceived - $totalToPay) : 0.00;
 
         $now = date('Y-m-d H:i:s');
@@ -241,13 +242,31 @@ if ($method === 'POST') {
             json_encode($summary, JSON_UNESCAPED_UNICODE), $now
         ]);
 
-        // Atualizar saldo do caixa
-        $cashDelta = ($paymentMethod === 'dinheiro') ? $totalToPay : 0;
-        $pdo->query("UPDATE cash_register SET 
-            total_revenue = total_revenue + {$totalToPay},
-            total_service_charge = total_service_charge + {$serviceCharge},
-            current_cash_balance = current_cash_balance + {$cashDelta}
+        // Atualizar saldo e distribuição por forma de pagamento do caixa
+        $cRow = $pdo->query("SELECT by_payment_method_json FROM cash_register WHERE id = 1")->fetch();
+        $byPm = json_decode($cRow['by_payment_method_json'] ?? '{}', true) ?: ['pix' => 0, 'cartao_credito' => 0, 'cartao_debito' => 0, 'dinheiro' => 0, 'misto' => 0];
+        $cashDelta = 0.0;
+
+        if (!empty($data['paymentSplits']) && is_array($data['paymentSplits'])) {
+            foreach ($data['paymentSplits'] as $sp) {
+                $m = $sp['method'] ?? 'pix';
+                $amt = (float)($sp['amount'] ?? 0);
+                $byPm[$m] = ($byPm[$m] ?? 0) + $amt;
+                if ($m === 'dinheiro') $cashDelta += $amt;
+            }
+        } else {
+            $byPm[$paymentMethod] = ($byPm[$paymentMethod] ?? 0) + $totalToPay;
+            if ($paymentMethod === 'dinheiro') $cashDelta += $totalToPay;
+        }
+        $byPmJson = json_encode($byPm, JSON_UNESCAPED_UNICODE);
+
+        $uStmt = $pdo->prepare("UPDATE cash_register SET 
+            total_revenue = total_revenue + ?,
+            total_service_charge = total_service_charge + ?,
+            current_cash_balance = current_cash_balance + ?,
+            by_payment_method_json = ?
             WHERE id = 1");
+        $uStmt->execute([$totalToPay, $serviceCharge, $cashDelta, $byPmJson]);
 
         sendResponse(['paid' => true, 'total' => $totalToPay, 'change' => $changeGiven]);
     }

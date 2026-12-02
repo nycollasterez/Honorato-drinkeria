@@ -544,10 +544,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         const data = await hostgatorApi.syncAll();
         if (!isMounted || !data) return;
 
-        // Se o banco MySQL na HostGator estiver recém-criado, envia a semente inicial
-        if (data.products.length === 0 && data.bottles.length === 0) {
+        // Se o banco MySQL na HostGator estiver recém-criado e houver itens locais para semear
+        if (data.products.length === 0 && data.bottles.length === 0 && (products.length > 0 || bottles.length > 0)) {
           await hostgatorApi.seedInitial(products, bottles);
-          return;
         }
 
         // Atualiza os estados locais com os dados do MySQL
@@ -577,8 +576,24 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             return [...localOnly, ...sanitizedServerTx];
           });
         }
-        if (data.cashRegister && (data.cashRegister.isOpen || data.cashRegister.totalRevenue > 0)) {
-          setCashRegister(data.cashRegister);
+        if (data.cashRegister) {
+          setCashRegister((prev) => {
+            // Se o caixa acabou de ser aberto localmente nos últimos 60s, não deixa sync atrasado fechar
+            const openedRecently =
+              prev.isOpen &&
+              prev.openedAt &&
+              Date.now() - new Date(prev.openedAt).getTime() < 60000;
+            if (openedRecently && !data.cashRegister.isOpen) {
+              return prev;
+            }
+            if (data.cashRegister.isOpen || data.cashRegister.totalRevenue > 0 || !prev.isOpen) {
+              return {
+                ...data.cashRegister,
+                sessionId: data.cashRegister.sessionId || prev.sessionId,
+              };
+            }
+            return prev;
+          });
         }
         if (data.closingReports && data.closingReports.length > 0) setClosingReports(data.closingReports);
         if (data.staffPins) setStaffPins((prev) => ({ ...prev, ...data.staffPins }));
@@ -1225,7 +1240,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     notifyRealtimeChange();
 
     if (isFullyPaid) {
-      hostgatorApi.closeComandaAndPay(comandaId, alreadyPaid > 0 ? 'misto' : paymentMethod, paymentSplits, amountReceived).then(() => {
+      hostgatorApi.closeComandaAndPay(
+        comandaId,
+        alreadyPaid > 0 ? 'misto' : paymentMethod,
+        paymentSplits,
+        amountReceived,
+        effectiveDiscount
+      ).then(() => {
         notifyRealtimeChange();
       }).catch((err) => {
         console.warn('HostGator offline/fallback:', err);
@@ -1369,6 +1390,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       },
       totalServiceCharge: 0,
     });
+    notifyRealtimeChange();
+    hostgatorApi.openCashRegister(initialAmount, newSessionId).then(() => {
+      notifyRealtimeChange();
+    }).catch((err) => {
+      console.warn('HostGator offline/fallback:', err);
+    });
   };
 
   const closeCashRegister = () => {
@@ -1384,6 +1411,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       ...prev,
       isOpen: false,
     }));
+    notifyRealtimeChange();
+    hostgatorApi.closeCashRegister().then(() => {
+      notifyRealtimeChange();
+    }).catch((err) => {
+      console.warn('HostGator offline/fallback:', err);
+    });
   };
 
   // Perform daily closing and save official report
