@@ -5,6 +5,20 @@ import { checkPrintAgentStatus, sendToLocalPrintAgent } from '../../utils/therma
 import { buildBarOrderEscPos, buildComandaEscPos } from '../../utils/escpos';
 
 const STORAGE_KEY = 'honorato_auto_print_bar';
+const LEDGER_KEY = 'honorato_autoprinted_ledger_v1';
+
+function claimPrintKey(uniqueKey: string): boolean {
+  try {
+    const raw = localStorage.getItem(LEDGER_KEY);
+    const list: string[] = raw ? JSON.parse(raw) : [];
+    if (list.includes(uniqueKey)) return false;
+    const next = [...list.slice(-299), uniqueKey];
+    localStorage.setItem(LEDGER_KEY, JSON.stringify(next));
+    return true;
+  } catch {
+    return true;
+  }
+}
 
 export const AutoPrintBarMonitor: React.FC = () => {
   const { comandas, currentUser } = useApp();
@@ -83,12 +97,15 @@ export const AutoPrintBarMonitor: React.FC = () => {
           const key = `${cmd.id}:${item.id}`;
           const prevQty = knownItemsRef.current.get(key) ?? 0;
           if (item.quantity > prevQty) {
-            newItems.push({
-              productName: item.productName,
-              quantity: item.quantity - prevQty,
-              notes: item.notes,
-              addedBy: (item as { addedBy?: string }).addedBy,
-            });
+            const ledgerKey = `item:${cmd.id}:${item.id}:${item.quantity}`;
+            if (claimPrintKey(ledgerKey)) {
+              newItems.push({
+                productName: item.productName,
+                quantity: item.quantity - prevQty,
+                notes: item.notes,
+                addedBy: (item as { addedBy?: string }).addedBy,
+              });
+            }
           }
           knownItemsRef.current.set(key, item.quantity);
         }
@@ -104,7 +121,9 @@ export const AutoPrintBarMonitor: React.FC = () => {
 
         if (!knownPaidRef.current.has(cmd.id)) {
           knownPaidRef.current.add(cmd.id);
-          printQueue.push(buildComandaEscPos(cmd, 'cliente'));
+          if (claimPrintKey(`paid:${cmd.id}`)) {
+            printQueue.push(buildComandaEscPos(cmd, 'cliente'));
+          }
         }
       }
     }
