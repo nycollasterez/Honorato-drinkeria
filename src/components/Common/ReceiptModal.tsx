@@ -25,7 +25,8 @@ export const ReceiptModal: React.FC<ReceiptModalProps> = ({
   const serviceAmount = comanda.includeServiceCharge
     ? (subtotal * comanda.serviceChargePercent) / 100
     : 0;
-  const total = subtotal + serviceAmount;
+  const discountAmount = comanda.discountAmount || 0;
+  const total = Math.max(0, subtotal + serviceAmount - discountAmount);
   const perPerson = splitCount > 0 ? total / splitCount : total;
 
   const formatPrice = (val: number | string | undefined | null) => {
@@ -235,6 +236,13 @@ export const ReceiptModal: React.FC<ReceiptModalProps> = ({
               <div className="flex justify-between text-neutral-300">
                 <span>Serviço opcional (10%):</span>
                 <span className="font-mono">{formatPrice(serviceAmount)}</span>
+              </div>
+            )}
+
+            {discountAmount > 0 && (
+              <div className="flex justify-between text-emerald-400">
+                <span>Desconto aplicado:</span>
+                <span className="font-mono">-{formatPrice(discountAmount)}</span>
               </div>
             )}
 

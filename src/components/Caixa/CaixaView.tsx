@@ -37,6 +37,8 @@ export const CaixaView: React.FC = () => {
     cashRegister,
     establishmentReceipts,
     closeComandaAndPay,
+    cancelComanda,
+    currentUser,
     registerDirectSale,
     addCashMovement,
     openCashRegister,
@@ -48,7 +50,7 @@ export const CaixaView: React.FC = () => {
     setActiveView,
   } = useApp();
 
-  const [activeTab, setActiveTab] = useState<'comandas' | 'balcao' | 'movimentacoes' | 'vias_arquivo' | 'fechamento'>('comandas');
+  const [activeTab, setActiveTab] = useState<'comandas' | 'balcao' | 'pagas_hoje' | 'movimentacoes' | 'vias_arquivo' | 'fechamento'>('comandas');
   const [selectedComandaToPay, setSelectedComandaToPay] = useState<Comanda | null>(null);
   const [mobileCaixaTab, setMobileCaixaTab] = useState<'list' | 'pagamento'>('list');
   const paymentPanelRef = useRef<HTMLDivElement>(null);
@@ -57,11 +59,18 @@ export const CaixaView: React.FC = () => {
 
   // Payment process state
   const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>('pix');
+  const [discountInput, setDiscountInput] = useState<string>('');
+  const [payAmountInput, setPayAmountInput] = useState<string>('');
+  const [partialFeedback, setPartialFeedback] = useState<string | null>(null);
   const [cashAmountReceived, setCashAmountReceived] = useState<string>('');
   const [isSplitPayment, setIsSplitPayment] = useState<boolean>(false);
   const [splitMethod1, setSplitMethod1] = useState<PaymentMethod>('pix');
   const [splitAmount1, setSplitAmount1] = useState<string>('');
   const [splitMethod2, setSplitMethod2] = useState<PaymentMethod>('cartao_credito');
+
+  // Cancel modal state
+  const [isCancelModalOpen, setIsCancelModalOpen] = useState<boolean>(false);
+  const [cancelReason, setCancelReason] = useState<string>('');
 
   // Direct counter sale state
   const [directSaleCart, setDirectSaleCart] = useState<{ productId: string; quantity: number }[]>([]);
@@ -118,26 +127,71 @@ export const CaixaView: React.FC = () => {
     return comandas.filter((c) => c.status === 'aberta' || c.status === 'fechando');
   }, [comandas]);
 
-  // Compute selected comanda total
-  const selectedComandaTotal = useMemo(() => {
-    if (!selectedComandaToPay) return 0;
-    const subtotal = selectedComandaToPay.items.reduce(
+  // Comandas finalizadas como pagas hoje (ou na sessão atual)
+  const paidComandasToday = useMemo(() => {
+    const todayStr = new Date().toISOString().split('T')[0];
+    return comandas
+      .filter((c) => {
+        if (c.status !== 'paga') return false;
+        if (cashRegister.sessionId && c.cashRegisterSessionId === cashRegister.sessionId) {
+          return true;
+        }
+        const closedDay = (c.closedAt || c.openedAt || '').split('T')[0];
+        return closedDay === todayStr;
+      })
+      .sort((a, b) => new Date(b.closedAt || b.openedAt).getTime() - new Date(a.closedAt || a.openedAt).getTime());
+  }, [comandas, cashRegister.sessionId]);
+
+  const activeSelectedComanda = useMemo(() => {
+    if (!selectedComandaToPay) return null;
+    return comandas.find((c) => c.id === selectedComandaToPay.id) || selectedComandaToPay;
+  }, [comandas, selectedComandaToPay]);
+
+  // Compute selected comanda gross, discount, paidSoFar and remaining
+  const selectedComandaGrossTotal = useMemo(() => {
+    if (!activeSelectedComanda) return 0;
+    const subtotal = activeSelectedComanda.items.reduce(
       (acc, i) => acc + i.unitPrice * i.quantity,
       0
     );
-    return selectedComandaToPay.includeServiceCharge
-      ? subtotal + (subtotal * selectedComandaToPay.serviceChargePercent) / 100
+    return activeSelectedComanda.includeServiceCharge
+      ? subtotal + (subtotal * activeSelectedComanda.serviceChargePercent) / 100
       : subtotal;
-  }, [selectedComandaToPay]);
+  }, [activeSelectedComanda]);
 
-  // Cash change calculation
+  const effectiveDiscount = useMemo(() => {
+    const typed = parseFloat(discountInput.replace(',', '.'));
+    const raw = Number.isFinite(typed) ? typed : (activeSelectedComanda?.discountAmount || 0);
+    return Math.max(0, Math.min(selectedComandaGrossTotal, raw));
+  }, [discountInput, activeSelectedComanda, selectedComandaGrossTotal]);
+
+  const selectedComandaTotal = useMemo(() => {
+    return Math.max(0, selectedComandaGrossTotal - effectiveDiscount);
+  }, [selectedComandaGrossTotal, effectiveDiscount]);
+
+  const alreadyPaidOnComanda = activeSelectedComanda?.paidSoFar || 0;
+
+  const remainingToPay = useMemo(() => {
+    return Math.max(0, selectedComandaTotal - alreadyPaidOnComanda);
+  }, [selectedComandaTotal, alreadyPaidOnComanda]);
+
+  const amountToPayNow = useMemo(() => {
+    if (isSplitPayment) return remainingToPay;
+    const parsed = parseFloat(payAmountInput.replace(',', '.'));
+    if (!payAmountInput.trim() || !Number.isFinite(parsed) || parsed <= 0) {
+      return remainingToPay;
+    }
+    return Math.min(remainingToPay, parsed);
+  }, [payAmountInput, remainingToPay, isSplitPayment]);
+
+  // Cash change calculation (relative to amount being paid NOW)
   const cashChange = useMemo(() => {
     const received = parseFloat(cashAmountReceived.replace(',', '.')) || 0;
-    if (received > selectedComandaTotal) {
-      return received - selectedComandaTotal;
+    if (received > amountToPayNow) {
+      return received - amountToPayNow;
     }
     return 0;
-  }, [cashAmountReceived, selectedComandaTotal]);
+  }, [cashAmountReceived, amountToPayNow]);
 
   // Direct sale cart total
   const directSaleTotal = useMemo(() => {
@@ -206,6 +260,12 @@ export const CaixaView: React.FC = () => {
   const handleSelectComandaToPay = (cmd: Comanda) => {
     setSelectedComandaToPay(cmd);
     setCashAmountReceived('');
+    setDiscountInput(cmd.discountAmount ? cmd.discountAmount.toFixed(2) : '');
+    const sub = cmd.items.reduce((acc, i) => acc + i.unitPrice * i.quantity, 0);
+    const gross = cmd.includeServiceCharge ? sub + (sub * cmd.serviceChargePercent) / 100 : sub;
+    const rem = Math.max(0, gross - (cmd.discountAmount || 0) - (cmd.paidSoFar || 0));
+    setPayAmountInput(rem.toFixed(2));
+    setPartialFeedback(null);
     setIsSplitPayment(false);
     setMobileCaixaTab('pagamento');
     setTimeout(() => {
@@ -213,37 +273,80 @@ export const CaixaView: React.FC = () => {
     }, 40);
   };
 
-  // Handle Checkout of Comanda
+  // Handle Checkout of Comanda (full or partial)
   const handleConfirmComandaPayment = () => {
-    if (!selectedComandaToPay) return;
+    if (!activeSelectedComanda) return;
 
     const paymentChosen: PaymentMethod = isSplitPayment ? 'misto' : paymentMethod;
+    let result: { status: 'partial' | 'paid'; remaining: number; paidNow: number };
 
     if (isSplitPayment) {
       const amt1 = parseFloat(splitAmount1.replace(',', '.')) || 0;
-      const amt2 = selectedComandaTotal - amt1;
+      const amt2 = remainingToPay - amt1;
       const splits: PaymentSplit[] = [
         { method: splitMethod1, amount: amt1 },
         { method: splitMethod2, amount: Math.max(0, amt2) },
       ];
-      closeComandaAndPay(selectedComandaToPay.id, 'misto', splits);
+      result = closeComandaAndPay(
+        activeSelectedComanda.id,
+        'misto',
+        splits,
+        undefined,
+        effectiveDiscount,
+        remainingToPay
+      );
     } else {
       const received = parseFloat(cashAmountReceived.replace(',', '.')) || undefined;
-      closeComandaAndPay(selectedComandaToPay.id, paymentMethod, undefined, received);
+      result = closeComandaAndPay(
+        activeSelectedComanda.id,
+        paymentMethod,
+        undefined,
+        received,
+        effectiveDiscount,
+        amountToPayNow
+      );
+    }
+
+    if (result.status === 'partial') {
+      setPartialFeedback(
+        `Recebido ${formatPrice(result.paidNow)}! Restante na comanda: ${formatPrice(result.remaining)}`
+      );
+      setPayAmountInput(result.remaining.toFixed(2));
+      setCashAmountReceived('');
+      return;
     }
 
     const paidComandaToReceipt: Comanda = {
-      ...selectedComandaToPay,
+      ...activeSelectedComanda,
       status: 'paga',
       closedAt: new Date().toISOString(),
-      paymentMethod: paymentChosen,
+      discountAmount: effectiveDiscount,
+      paymentMethod: alreadyPaidOnComanda > 0 ? 'misto' : paymentChosen,
       totalPaid: selectedComandaTotal,
     };
 
     setReceiptComanda(paidComandaToReceipt);
     setSelectedComandaToPay(null);
     setCashAmountReceived('');
+    setDiscountInput('');
+    setPayAmountInput('');
+    setPartialFeedback(null);
     setIsSplitPayment(false);
+    setMobileCaixaTab('list');
+  };
+
+  const handleConfirmCancellationInCaixa = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!activeSelectedComanda) return;
+    if (!cancelReason.trim()) {
+      alert('O motivo do cancelamento é obrigatório.');
+      return;
+    }
+    const userName = currentUser?.name || 'Caixa';
+    cancelComanda(activeSelectedComanda.id, cancelReason.trim(), userName);
+    setCancelReason('');
+    setIsCancelModalOpen(false);
+    setSelectedComandaToPay(null);
     setMobileCaixaTab('list');
   };
 
@@ -444,6 +547,20 @@ export const CaixaView: React.FC = () => {
             Venda Rápida de Balcão
           </button>
           <button
+            onClick={() => setActiveTab('pagas_hoje')}
+            className={`py-2.5 px-3 sm:px-4 font-semibold border-b-2 transition-colors cursor-pointer flex items-center gap-1.5 ${
+              activeTab === 'pagas_hoje'
+                ? 'border-[#ff5a1f] text-[#ff5a1f] font-bold'
+                : 'border-transparent text-neutral-300 hover:text-white'
+            }`}
+          >
+            <CheckCircle2 className="w-3.5 h-3.5" />
+            <span>Pagas Hoje</span>
+            <span className="px-1.5 py-0.2 text-[10px] bg-[#1a2342] border border-[#253257] text-emerald-400 font-mono">
+              {paidComandasToday.length}
+            </span>
+          </button>
+          <button
             onClick={() => setActiveTab('movimentacoes')}
             className={`py-2.5 px-3 sm:px-4 font-semibold border-b-2 transition-colors cursor-pointer ${
               activeTab === 'movimentacoes'
@@ -580,8 +697,8 @@ export const CaixaView: React.FC = () => {
 
               {/* Payment Settlement Pane */}
               <div ref={paymentPanelRef} className={`lg:col-span-7 ${mobileCaixaTab === 'list' ? 'hidden lg:block' : 'block'}`}>
-                {selectedComandaToPay ? (
-                  <div className="bg-[#13192f] border border-[#1f2945] p-5 sm:p-6 space-y-6 rounded-xl shadow-sm">
+                {activeSelectedComanda ? (
+                  <div className="bg-[#13192f] border border-[#1f2945] p-5 sm:p-6 space-y-5 rounded-xl shadow-sm">
                     {/* Botão voltar no celular */}
                     <div className="lg:hidden pb-1">
                       <button
@@ -594,208 +711,336 @@ export const CaixaView: React.FC = () => {
                       </button>
                     </div>
 
-                    {/* Header of selected */}
-                  <div className="pb-4 border-b border-[#1f2945] flex justify-between items-start">
-                    <div>
-                      <span className="text-[11px] text-neutral-300 uppercase tracking-wider block">
-                        Recebimento de Comanda
-                      </span>
-                      <h2 className="font-editorial text-2xl font-bold text-white flex items-center gap-2 flex-wrap">
-                        <span>Comanda {selectedComandaToPay.number}</span>
-                        {getCustomerDisplayName(selectedComandaToPay) && (
-                          <span className="text-base font-normal text-neutral-300">
-                            · Cliente: <strong className="text-white font-bold">{getCustomerDisplayName(selectedComandaToPay)}</strong>
-                          </span>
-                        )}
-                      </h2>
-                    </div>
-
-                    <div className="text-right">
-                      <span className="text-xs text-neutral-300 block">Total a Pagar</span>
-                      <span className="text-2xl font-bold text-orange-400 font-mono">
-                        {formatPrice(selectedComandaTotal)}
-                      </span>
-                    </div>
-                  </div>
-
-                  {/* Items breakdown mini */}
-                  <div className="p-3 bg-[#1a2342] border border-[#1f2945] max-h-36 overflow-y-auto text-xs space-y-1 rounded-lg">
-                    {selectedComandaToPay.items.map((i) => (
-                      <div key={i.id} className="flex justify-between text-neutral-300">
-                        <span>{i.quantity}x {i.productName}</span>
-                        <span className="font-mono">{formatPrice(i.unitPrice * i.quantity)}</span>
-                      </div>
-                    ))}
-                    {selectedComandaToPay.includeServiceCharge && selectedComandaToPay.serviceChargePercent > 0 && (
-                      <div className="flex justify-between text-neutral-300 pt-1 border-t border-[#1f2945] text-[11px]">
-                        <span>Serviço histórico ({selectedComandaToPay.serviceChargePercent}%):</span>
-                        <span className="font-mono">
-                          {formatPrice((selectedComandaTotal / 1.1) * (selectedComandaToPay.serviceChargePercent / 100))}
-                        </span>
+                    {/* Partial payment feedback banner */}
+                    {partialFeedback && (
+                      <div className="p-3 bg-emerald-950/60 border border-emerald-500/50 rounded-lg text-xs text-emerald-200 font-semibold flex items-center gap-2">
+                        <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
+                        <span>{partialFeedback}</span>
                       </div>
                     )}
-                  </div>
 
-                  {/* Split toggle */}
-                  <div className="flex items-center justify-between text-xs">
-                    <label className="flex items-center gap-2 cursor-pointer text-neutral-300">
-                      <input
-                        type="checkbox"
-                        checked={isSplitPayment}
-                        onChange={(e) => setIsSplitPayment(e.target.checked)}
-                        className="rounded-none border-[#253257] bg-[#1a2342] text-white"
-                      />
-                      <span>Dividir pagamento em duas formas (ex: PIX + Cartão)</span>
-                    </label>
-                  </div>
-
-                  {/* Payment Methods */}
-                  {!isSplitPayment ? (
-                    <div className="space-y-4">
-                      <span className="text-xs uppercase tracking-wider font-semibold text-neutral-300 block">
-                        Escolha a Forma de Pagamento:
-                      </span>
-
-                      <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs">
-                        {[
-                          { key: 'pix', label: 'PIX Instantâneo' },
-                          { key: 'cartao_credito', label: 'Cartão Crédito' },
-                          { key: 'cartao_debito', label: 'Cartão Débito' },
-                          { key: 'dinheiro', label: 'Dinheiro Espécie' },
-                        ].map((m) => (
-                          <button
-                            key={m.key}
-                            type="button"
-                            onClick={() => setPaymentMethod(m.key as PaymentMethod)}
-                            className={`p-3 border text-center transition-colors cursor-pointer ${
-                              paymentMethod === m.key
-                                ? 'bg-[#ff5a1f] text-white shadow-md shadow-[#ff5a1f]/30 font-bold border-[#ff5a1f] font-bold'
-                                : 'bg-[#1a2342] text-neutral-300 border-[#253257] hover:border-neutral-500'
-                            }`}
-                          >
-                            {m.label}
-                          </button>
-                        ))}
+                    {/* Header of selected */}
+                    <div className="pb-4 border-b border-[#1f2945] flex justify-between items-start gap-4">
+                      <div>
+                        <span className="text-[11px] text-neutral-300 uppercase tracking-wider block">
+                          Recebimento de Comanda
+                        </span>
+                        <h2 className="font-editorial text-2xl font-bold text-white flex items-center gap-2 flex-wrap">
+                          <span>Comanda {activeSelectedComanda.number}</span>
+                          {getCustomerDisplayName(activeSelectedComanda) && (
+                            <span className="text-base font-normal text-neutral-300">
+                              · Cliente: <strong className="text-white font-bold">{getCustomerDisplayName(activeSelectedComanda)}</strong>
+                            </span>
+                          )}
+                        </h2>
                       </div>
 
-                      {/* If PIX is selected */}
-                      {paymentMethod === 'pix' && (
-                        <div className="p-4 bg-[#1a2342] border border-[#1f2945] space-y-2 text-center rounded-lg">
-                          <p className="text-xs text-neutral-300 font-semibold">
-                            Chave PIX Pompéia Drinkeria:
-                          </p>
-                          <p className="font-mono text-xs bg-[#0c1122] p-2 border border-[#253257] text-[#ff5a1f] font-bold select-all rounded">
-                            pix@pompeiadrinkeria.com.br
-                          </p>
-                          <p className="text-[11px] text-neutral-300">
-                            Valor exato a transferir: <strong className="text-white">{formatPrice(selectedComandaTotal)}</strong>
-                          </p>
+                      <div className="text-right shrink-0 space-y-0.5">
+                        <span className="text-xs text-neutral-300 block">
+                          {alreadyPaidOnComanda > 0 ? 'Restante a Pagar' : 'Total a Pagar'}
+                        </span>
+                        <span className="text-2xl font-bold text-orange-400 font-mono block">
+                          {formatPrice(remainingToPay)}
+                        </span>
+                        {(effectiveDiscount > 0 || alreadyPaidOnComanda > 0) && (
+                          <span className="text-[10px] text-neutral-400 block font-mono">
+                            Bruto: {formatPrice(selectedComandaGrossTotal)}
+                            {effectiveDiscount > 0 ? ` · Desc: -${formatPrice(effectiveDiscount)}` : ''}
+                            {alreadyPaidOnComanda > 0 ? ` · Pago: ${formatPrice(alreadyPaidOnComanda)}` : ''}
+                          </span>
+                        )}
+                      </div>
+                    </div>
+
+                    {/* Items breakdown mini */}
+                    <div className="p-3 bg-[#1a2342] border border-[#1f2945] max-h-36 overflow-y-auto text-xs space-y-1 rounded-lg">
+                      {activeSelectedComanda.items.map((i) => (
+                        <div key={i.id} className="flex justify-between text-neutral-300">
+                          <span>{i.quantity}x {i.productName}</span>
+                          <span className="font-mono">{formatPrice(i.unitPrice * i.quantity)}</span>
+                        </div>
+                      ))}
+                      {activeSelectedComanda.includeServiceCharge && activeSelectedComanda.serviceChargePercent > 0 && (
+                        <div className="flex justify-between text-neutral-300 pt-1 border-t border-[#1f2945] text-[11px]">
+                          <span>Serviço ({activeSelectedComanda.serviceChargePercent}%):</span>
+                          <span className="font-mono">
+                            {formatPrice(
+                              (activeSelectedComanda.items.reduce((acc, i) => acc + i.unitPrice * i.quantity, 0) *
+                                activeSelectedComanda.serviceChargePercent) /
+                                100
+                            )}
+                          </span>
                         </div>
                       )}
+                    </div>
 
-                      {/* If Cash is selected - Change Calculator */}
-                      {paymentMethod === 'dinheiro' && (
-                        <div className="p-4 bg-[#1a2342] border border-[#1f2945] space-y-3 text-xs">
-                          <div>
-                            <label className="block text-neutral-300 font-medium mb-1">
-                              Valor Entregue pelo Cliente em Dinheiro:
+                    {/* Barra de Desconto */}
+                    <div className="p-3 bg-[#10172e] border border-[#253257] rounded-lg space-y-2 text-xs">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <span className="font-semibold text-neutral-200 uppercase tracking-wider text-[11px]">
+                          Desconto (opcional)
+                        </span>
+                        <div className="flex items-center gap-1">
+                          {[0, 5, 10, 15].map((pct) => (
+                            <button
+                              key={pct}
+                              type="button"
+                              onClick={() => {
+                                const val = pct === 0 ? '' : ((selectedComandaGrossTotal * pct) / 100).toFixed(2);
+                                setDiscountInput(val);
+                                const newNet = Math.max(0, selectedComandaGrossTotal - (pct === 0 ? 0 : (selectedComandaGrossTotal * pct) / 100));
+                                const newRem = Math.max(0, newNet - alreadyPaidOnComanda);
+                                setPayAmountInput(newRem.toFixed(2));
+                              }}
+                              className="px-2 py-0.5 text-[10px] font-semibold bg-[#1a2342] hover:bg-[#253257] border border-[#253257] text-neutral-300 hover:text-white rounded cursor-pointer"
+                            >
+                              {pct === 0 ? 'Sem desc.' : `${pct}%`}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+
+                      <div className="flex items-center gap-2">
+                        <span className="text-neutral-400 font-mono text-xs">R$</span>
+                        <input
+                          type="number"
+                          step="0.01"
+                          min="0"
+                          max={selectedComandaGrossTotal}
+                          placeholder="0,00"
+                          value={discountInput}
+                          onChange={(e) => {
+                            setDiscountInput(e.target.value);
+                            const d = Math.max(0, Math.min(selectedComandaGrossTotal, parseFloat(e.target.value.replace(',', '.')) || 0));
+                            const newRem = Math.max(0, selectedComandaGrossTotal - d - alreadyPaidOnComanda);
+                            setPayAmountInput(newRem.toFixed(2));
+                          }}
+                          className="w-full bg-[#0c1122] border border-[#253257] px-3 py-1.5 text-white font-mono text-sm rounded focus:outline-none focus:border-[#ff5a1f]"
+                        />
+                      </div>
+                    </div>
+
+                    {/* Split toggle */}
+                    <div className="flex items-center justify-between text-xs">
+                      <label className="flex items-center gap-2 cursor-pointer text-neutral-300">
+                        <input
+                          type="checkbox"
+                          checked={isSplitPayment}
+                          onChange={(e) => setIsSplitPayment(e.target.checked)}
+                          className="rounded-none border-[#253257] bg-[#1a2342] text-white"
+                        />
+                        <span>Dividir fechamento total em duas formas (ex: PIX + Cartão)</span>
+                      </label>
+                    </div>
+
+                    {/* Payment Methods */}
+                    {!isSplitPayment ? (
+                      <div className="space-y-4">
+                        <span className="text-xs uppercase tracking-wider font-semibold text-neutral-300 block">
+                          1. Escolha a Forma de Pagamento:
+                        </span>
+
+                        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs">
+                          {[
+                            { key: 'pix', label: 'PIX Instantâneo' },
+                            { key: 'cartao_credito', label: 'Cartão Crédito' },
+                            { key: 'cartao_debito', label: 'Cartão Débito' },
+                            { key: 'dinheiro', label: 'Dinheiro Espécie' },
+                          ].map((m) => (
+                            <button
+                              key={m.key}
+                              type="button"
+                              onClick={() => setPaymentMethod(m.key as PaymentMethod)}
+                              className={`p-3 border text-center transition-colors cursor-pointer rounded ${
+                                paymentMethod === m.key
+                                  ? 'bg-[#ff5a1f] text-white shadow-md shadow-[#ff5a1f]/30 font-bold border-[#ff5a1f]'
+                                  : 'bg-[#1a2342] text-neutral-300 border-[#253257] hover:border-neutral-500'
+                              }`}
+                            >
+                              {m.label}
+                            </button>
+                          ))}
+                        </div>
+
+                        {/* Valor a pagar agora (permite pagamento parcial para dividir entre pessoas) */}
+                        <div className="p-4 bg-[#1a2342] border border-[#253257] rounded-lg space-y-2 text-xs">
+                          <div className="flex items-center justify-between gap-2">
+                            <label className="text-neutral-200 font-semibold uppercase tracking-wider text-[11px]">
+                              2. Valor a Pagar Agora (Parcial ou Total):
                             </label>
+                            <div className="flex items-center gap-1.5">
+                              <button
+                                type="button"
+                                onClick={() => setPayAmountInput(remainingToPay.toFixed(2))}
+                                className="px-2 py-0.5 text-[10px] bg-[#0c1122] border border-[#253257] text-orange-400 hover:text-white rounded cursor-pointer font-semibold"
+                              >
+                                Pagar Tudo ({formatPrice(remainingToPay)})
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => setPayAmountInput('')}
+                                className="px-2 py-0.5 text-[10px] bg-[#0c1122] border border-[#253257] text-neutral-400 hover:text-white rounded cursor-pointer"
+                              >
+                                Limpar
+                              </button>
+                            </div>
+                          </div>
+
+                          <div className="flex items-center gap-2">
+                            <span className="text-neutral-400 font-mono text-sm">R$</span>
                             <input
                               type="number"
                               step="0.01"
-                              placeholder={`Ex: ${(Math.ceil(selectedComandaTotal / 10) * 10).toFixed(2)}`}
-                              value={cashAmountReceived}
-                              onChange={(e) => setCashAmountReceived(e.target.value)}
-                              className="w-full bg-[#0c1122] border border-[#253257] p-2.5 text-white font-mono text-base focus:outline-none focus:border-[#ff5a1f]"
+                              min="0.01"
+                              max={remainingToPay}
+                              placeholder={remainingToPay.toFixed(2)}
+                              value={payAmountInput}
+                              onChange={(e) => setPayAmountInput(e.target.value)}
+                              className="w-full bg-[#0c1122] border border-[#ff5a1f]/50 p-2.5 text-white font-mono text-lg font-bold rounded focus:outline-none focus:border-[#ff5a1f]"
                             />
                           </div>
 
-                          {cashChange > 0 && (
-                            <div className="p-3 bg-[#0c1122] border border-[#253257] flex justify-between items-center text-sm font-bold">
-                              <span className="text-neutral-300">TROCO A DEVOLVER:</span>
-                              <span className="font-mono text-xl text-white">
-                                {formatPrice(cashChange)}
-                              </span>
-                            </div>
+                          {amountToPayNow < remainingToPay - 0.01 && (
+                            <p className="text-[11px] text-amber-300">
+                              Pagamento parcial: após receber {formatPrice(amountToPayNow)}, ainda restará{' '}
+                              <strong className="font-mono">{formatPrice(remainingToPay - amountToPayNow)}</strong> na comanda.
+                            </p>
                           )}
                         </div>
-                      )}
-                    </div>
-                  ) : (
-                    /* Split Payment Config */
-                    <div className="p-4 bg-[#1a2342] border border-[#1f2945] space-y-4 text-xs">
-                      <span className="font-bold text-white block">Divisão de Pagamento:</span>
 
-                      <div className="grid grid-cols-2 gap-3">
-                        <div>
-                          <label className="block text-neutral-300 mb-1">Forma 1:</label>
-                          <select
-                            value={splitMethod1}
-                            onChange={(e) => setSplitMethod1(e.target.value as PaymentMethod)}
-                            className="w-full bg-[#0c1122] border border-[#253257] p-2 text-white"
-                          >
-                            <option value="pix">PIX</option>
-                            <option value="dinheiro">Dinheiro</option>
-                            <option value="cartao_debito">Cartão Débito</option>
-                            <option value="cartao_credito">Cartão Crédito</option>
-                          </select>
-                        </div>
+                        {/* If PIX is selected */}
+                        {paymentMethod === 'pix' && (
+                          <div className="p-4 bg-[#1a2342] border border-[#1f2945] space-y-2 text-center rounded-lg">
+                            <p className="text-xs text-neutral-300 font-semibold">
+                              Chave PIX Pompéia Drinkeria:
+                            </p>
+                            <p className="font-mono text-xs bg-[#0c1122] p-2 border border-[#253257] text-[#ff5a1f] font-bold select-all rounded">
+                              pix@pompeiadrinkeria.com.br
+                            </p>
+                            <p className="text-[11px] text-neutral-300">
+                              Valor a transferir agora: <strong className="text-white">{formatPrice(amountToPayNow)}</strong>
+                            </p>
+                          </div>
+                        )}
 
-                        <div>
-                          <label className="block text-neutral-300 mb-1">Valor da Forma 1 (R$):</label>
-                          <input
-                            type="number"
-                            step="0.01"
-                            value={splitAmount1}
-                            onChange={(e) => setSplitAmount1(e.target.value)}
-                            placeholder="0,00"
-                            className="w-full bg-[#0c1122] border border-[#253257] p-2 text-white font-mono"
-                          />
-                        </div>
-                      </div>
+                        {/* If Cash is selected - Change Calculator */}
+                        {paymentMethod === 'dinheiro' && (
+                          <div className="p-4 bg-[#1a2342] border border-[#1f2945] space-y-3 text-xs rounded-lg">
+                            <div>
+                              <label className="block text-neutral-300 font-medium mb-1">
+                                Valor Entregue pelo Cliente em Dinheiro (para troco):
+                              </label>
+                              <input
+                                type="number"
+                                step="0.01"
+                                placeholder={`Ex: ${(Math.ceil(amountToPayNow / 10) * 10).toFixed(2)}`}
+                                value={cashAmountReceived}
+                                onChange={(e) => setCashAmountReceived(e.target.value)}
+                                className="w-full bg-[#0c1122] border border-[#253257] p-2.5 text-white font-mono text-base focus:outline-none focus:border-[#ff5a1f]"
+                              />
+                            </div>
 
-                      <div className="grid grid-cols-2 gap-3 pt-2 border-t border-[#1f2945]">
-                        <div>
-                          <label className="block text-neutral-300 mb-1">Forma 2 (Restante):</label>
-                          <select
-                            value={splitMethod2}
-                            onChange={(e) => setSplitMethod2(e.target.value as PaymentMethod)}
-                            className="w-full bg-[#0c1122] border border-[#253257] p-2 text-white"
-                          >
-                            <option value="cartao_credito">Cartão Crédito</option>
-                            <option value="cartao_debito">Cartão Débito</option>
-                            <option value="pix">PIX</option>
-                            <option value="dinheiro">Dinheiro</option>
-                          </select>
-                        </div>
-
-                        <div>
-                          <label className="block text-neutral-300 mb-1">Valor Restante Calculado:</label>
-                          <div className="p-2 bg-[#0c1122] border border-[#253257] text-white font-mono font-bold">
-                            {formatPrice(
-                              Math.max(
-                                0,
-                                selectedComandaTotal -
-                                  (parseFloat(splitAmount1.replace(',', '.')) || 0)
-                              )
+                            {cashChange > 0 && (
+                              <div className="p-3 bg-[#0c1122] border border-[#253257] flex justify-between items-center text-sm font-bold">
+                                <span className="text-neutral-300">TROCO A DEVOLVER:</span>
+                                <span className="font-mono text-xl text-white">
+                                  {formatPrice(cashChange)}
+                                </span>
+                              </div>
                             )}
+                          </div>
+                        )}
+                      </div>
+                    ) : (
+                      /* Split Payment Config */
+                      <div className="p-4 bg-[#1a2342] border border-[#1f2945] space-y-4 text-xs rounded-lg">
+                        <span className="font-bold text-white block">Divisão de Pagamento:</span>
+
+                        <div className="grid grid-cols-2 gap-3">
+                          <div>
+                            <label className="block text-neutral-300 mb-1">Forma 1:</label>
+                            <select
+                              value={splitMethod1}
+                              onChange={(e) => setSplitMethod1(e.target.value as PaymentMethod)}
+                              className="w-full bg-[#0c1122] border border-[#253257] p-2 text-white"
+                            >
+                              <option value="pix">PIX</option>
+                              <option value="dinheiro">Dinheiro</option>
+                              <option value="cartao_debito">Cartão Débito</option>
+                              <option value="cartao_credito">Cartão Crédito</option>
+                            </select>
+                          </div>
+
+                          <div>
+                            <label className="block text-neutral-300 mb-1">Valor da Forma 1 (R$):</label>
+                            <input
+                              type="number"
+                              step="0.01"
+                              value={splitAmount1}
+                              onChange={(e) => setSplitAmount1(e.target.value)}
+                              placeholder="0,00"
+                              className="w-full bg-[#0c1122] border border-[#253257] p-2 text-white font-mono"
+                            />
+                          </div>
+                        </div>
+
+                        <div className="grid grid-cols-2 gap-3 pt-2 border-t border-[#1f2945]">
+                          <div>
+                            <label className="block text-neutral-300 mb-1">Forma 2 (Restante):</label>
+                            <select
+                              value={splitMethod2}
+                              onChange={(e) => setSplitMethod2(e.target.value as PaymentMethod)}
+                              className="w-full bg-[#0c1122] border border-[#253257] p-2 text-white"
+                            >
+                              <option value="cartao_credito">Cartão Crédito</option>
+                              <option value="cartao_debito">Cartão Débito</option>
+                              <option value="pix">PIX</option>
+                              <option value="dinheiro">Dinheiro</option>
+                            </select>
+                          </div>
+
+                          <div>
+                            <label className="block text-neutral-300 mb-1">Valor Restante Calculado:</label>
+                            <div className="p-2 bg-[#0c1122] border border-[#253257] text-white font-mono font-bold">
+                              {formatPrice(
+                                Math.max(
+                                  0,
+                                  remainingToPay -
+                                    (parseFloat(splitAmount1.replace(',', '.')) || 0)
+                                )
+                              )}
+                            </div>
                           </div>
                         </div>
                       </div>
-                    </div>
-                  )}
+                    )}
 
-                  {/* Finish Button */}
-                  <div className="pt-2">
-                    <button
-                      onClick={handleConfirmComandaPayment}
-                      className="w-full py-3 bg-[#ff5a1f] text-white shadow-md shadow-[#ff5a1f]/30 font-bold font-bold uppercase tracking-wider text-xs hover:bg-neutral-200 transition-colors cursor-pointer flex items-center justify-center gap-2 shadow-lg"
-                    >
-                      <CheckCircle2 className="w-4 h-4 stroke-[2.5]" />
-                      <span>Receber {formatPrice(selectedComandaTotal)}</span>
-                    </button>
+                    {/* Finish & Cancel Buttons */}
+                    <div className="pt-2 space-y-2">
+                      <button
+                        onClick={handleConfirmComandaPayment}
+                        className="w-full py-3 bg-[#ff5a1f] text-white shadow-md shadow-[#ff5a1f]/30 font-bold uppercase tracking-wider text-xs hover:bg-[#ff723f] transition-colors cursor-pointer flex items-center justify-center gap-2 rounded-lg"
+                      >
+                        <CheckCircle2 className="w-4 h-4 stroke-[2.5]" />
+                        <span>
+                          {amountToPayNow < remainingToPay - 0.01 && !isSplitPayment
+                            ? `Receber Parcial (${formatPrice(amountToPayNow)})`
+                            : `Receber e Fechar (${formatPrice(isSplitPayment ? remainingToPay : amountToPayNow)})`}
+                        </span>
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setCancelReason('');
+                          setIsCancelModalOpen(true);
+                        }}
+                        className="w-full py-2 border border-rose-500/40 bg-rose-950/30 hover:bg-rose-950/60 text-rose-300 text-[11px] font-semibold uppercase tracking-wider rounded-lg cursor-pointer transition-colors"
+                      >
+                        Cancelar Comanda (com Motivo)
+                      </button>
+                    </div>
                   </div>
-                </div>
               ) : (
                 <div className="bg-[#13192f] border border-[#1f2945] p-12 text-center text-neutral-300">
                   <CreditCard className="w-8 h-8 mx-auto mb-2 text-neutral-400" />
@@ -982,6 +1227,84 @@ export const CaixaView: React.FC = () => {
                 </div>
               )}
             </div>
+          </div>
+        )}
+
+        {/* TAB: COMANDAS PAGAS DO DIA */}
+        {activeTab === 'pagas_hoje' && (
+          <div className="bg-[#13192f] border border-[#1f2945] p-5 sm:p-6 space-y-4 rounded-xl">
+            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#1f2945] pb-4">
+              <div>
+                <h3 className="font-editorial text-xl font-bold text-white">
+                  Comandas Pagas Hoje
+                </h3>
+                <p className="text-xs text-neutral-400">
+                  Comandas finalizadas como pagas no turno atual. Após encerrar o caixa, ficam salvas no Estoque de Comandas.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setIsHistoryModalOpen(true)}
+                className="px-3.5 py-2 border border-[#253257] bg-[#1a2342] hover:bg-[#202b50] text-xs font-semibold text-white flex items-center gap-2 rounded cursor-pointer transition-colors"
+              >
+                <Clock className="w-4 h-4 text-[#ff5a1f]" />
+                <span>Ir para Estoque de Comandas (Histórico)</span>
+              </button>
+            </div>
+
+            {paidComandasToday.length === 0 ? (
+              <div className="p-10 text-center text-neutral-400 text-xs border border-dashed border-[#1f2945] rounded-lg">
+                Nenhuma comanda finalizada como paga hoje até o momento.
+              </div>
+            ) : (
+              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
+                {paidComandasToday.map((cmd) => {
+                  const sub = cmd.items.reduce((acc, i) => acc + i.unitPrice * i.quantity, 0);
+                  const tot = cmd.totalPaid ?? (cmd.includeServiceCharge ? sub + (sub * cmd.serviceChargePercent) / 100 : sub);
+                  const cust = getCustomerDisplayName(cmd);
+                  return (
+                    <div
+                      key={cmd.id}
+                      className="p-4 bg-[#10172e] border border-[#253257] rounded-lg space-y-3 flex flex-col justify-between"
+                    >
+                      <div className="space-y-1">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="font-mono text-xs font-bold px-2 py-0.5 bg-[#0c1122] border border-[#253257] text-white rounded">
+                            Comanda {cmd.number}
+                          </span>
+                          <span className="text-[10px] uppercase font-bold px-2 py-0.5 bg-emerald-950/60 border border-emerald-500/40 text-emerald-300 rounded">
+                            Paga
+                          </span>
+                        </div>
+                        {cust && (
+                          <p className="text-xs text-neutral-300">
+                            Cliente: <strong className="text-white">{cust}</strong>
+                          </p>
+                        )}
+                        <p className="text-[11px] text-neutral-400">
+                          Fechada às {cmd.closedAt ? new Date(cmd.closedAt).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }) : '--:--'}
+                          {cmd.paymentMethod ? ` · ${cmd.paymentMethod.replace('_', ' ').toUpperCase()}` : ''}
+                        </p>
+                      </div>
+
+                      <div className="pt-2 border-t border-[#1f2945] flex items-center justify-between gap-2">
+                        <span className="font-mono font-bold text-base text-orange-400">
+                          {formatPrice(tot)}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => setReceiptComanda(cmd)}
+                          className="px-3 py-1.5 bg-[#1a2342] hover:bg-[#253257] border border-[#253257] text-xs font-semibold text-white flex items-center gap-1.5 rounded cursor-pointer"
+                        >
+                          <Printer className="w-3.5 h-3.5" />
+                          <span>Ver Cupom</span>
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
           </div>
         )}
 
@@ -1574,6 +1897,58 @@ export const CaixaView: React.FC = () => {
           initialType={archiveReceiptMode}
           onClose={() => setArchiveReceiptToView(null)}
         />
+      )}
+
+      {/* Modal: Cancelar Comanda com Motivo */}
+      {isCancelModalOpen && activeSelectedComanda && (
+        <div className="fixed inset-0 z-50 bg-[#0c1122]/85 backdrop-blur-sm flex items-center justify-center p-4">
+          <div className="bg-[#13192f] border border-rose-500/40 w-full max-w-md p-5 sm:p-6 space-y-4 rounded-xl shadow-2xl text-white">
+            <div className="flex justify-between items-center border-b border-[#1f2945] pb-3">
+              <h3 className="font-editorial text-lg font-bold text-rose-400">
+                Cancelar Comanda {activeSelectedComanda.number}
+              </h3>
+              <button
+                type="button"
+                onClick={() => setIsCancelModalOpen(false)}
+                className="text-neutral-300 hover:text-white cursor-pointer"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <form onSubmit={handleConfirmCancellationInCaixa} className="space-y-4 text-xs">
+              <div>
+                <label className="block text-neutral-300 font-semibold mb-1.5">
+                  Motivo do Cancelamento *
+                </label>
+                <textarea
+                  rows={3}
+                  required
+                  placeholder="Descreva o motivo do cancelamento (ex: cliente desistiu, lançamento duplicado)..."
+                  value={cancelReason}
+                  onChange={(e) => setCancelReason(e.target.value)}
+                  className="w-full bg-[#0c1122] border border-[#253257] p-2.5 text-white rounded focus:outline-none focus:border-rose-400"
+                />
+              </div>
+
+              <div className="flex gap-2 pt-1">
+                <button
+                  type="button"
+                  onClick={() => setIsCancelModalOpen(false)}
+                  className="w-1/2 py-2.5 border border-[#253257] text-neutral-300 hover:bg-[#1a2342] rounded cursor-pointer"
+                >
+                  Voltar
+                </button>
+                <button
+                  type="submit"
+                  className="w-1/2 py-2.5 bg-rose-600 hover:bg-rose-500 text-white font-bold uppercase tracking-wider rounded cursor-pointer"
+                >
+                  Confirmar Cancelamento
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
       )}
 
       {/* Comandas History Modal */}

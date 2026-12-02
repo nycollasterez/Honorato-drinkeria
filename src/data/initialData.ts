@@ -1,6 +1,7 @@
 import { Product, BottleItem, Comanda, DailyClosingReport } from '../types';
 
 export const MENU_CATEGORIES_ORDER = [
+  { key: 'doses', label: 'Novidades' },
   { key: 'autorais', label: 'Autorais' },
   { key: 'contemporaneos', label: 'Contemporâneos' },
   { key: 'classicos', label: 'Clássicos' },
@@ -9,12 +10,12 @@ export const MENU_CATEGORIES_ORDER = [
 ] as const;
 
 export const CATEGORY_LABELS: Record<string, string> = {
+  doses: 'Novidades',
   autorais: 'Autorais',
   contemporaneos: 'Contemporâneos',
   classicos: 'Clássicos',
   sem_alcool: 'Sem Álcool',
   experiencias: 'Experiências',
-  doses: 'Doses & Destilados',
   cervejas: 'Cervejas Artesanais',
   vinhos: 'Vinhos & Espumantes',
   petiscos: 'Petiscos & Tábuas',

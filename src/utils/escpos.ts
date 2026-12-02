@@ -125,7 +125,8 @@ export function buildComandaEscPos(
 
   const subtotal = comanda.items.reduce((acc, i) => acc + i.unitPrice * i.quantity, 0);
   const serviceAmount = comanda.includeServiceCharge ? (subtotal * comanda.serviceChargePercent) / 100 : 0;
-  const total = subtotal + serviceAmount;
+  const discountAmount = comanda.discountAmount || 0;
+  const total = Math.max(0, subtotal + serviceAmount - discountAmount);
 
   const customerName = comanda.customerName?.trim();
   const displayCustomer = customerName && !/^mesa(\s*\d+)?$/i.test(customerName) ? customerName : null;
@@ -171,6 +172,9 @@ export function buildComandaEscPos(
   b.row('Subtotal:', fmtPrice(subtotal));
   if (comanda.includeServiceCharge && serviceAmount > 0) {
     b.row(`Servico (${comanda.serviceChargePercent}%):`, fmtPrice(serviceAmount));
+  }
+  if (discountAmount > 0) {
+    b.row('Desconto:', `-${fmtPrice(discountAmount)}`);
   }
 
   b.hr('-');
@@ -332,7 +336,7 @@ export function buildBarOrderEscPos(
   const now = new Date();
   const customerName = comanda.customerName?.trim();
   const displayCustomer = customerName && !/^mesa(\s*\d+)?$/i.test(customerName) ? customerName : null;
-  const waiter = newItems.find((i) => i.addedBy)?.addedBy || comanda.waiterName;
+  const waiter = newItems.find((i) => i.addedBy)?.addedBy || (comanda as { waiterName?: string }).waiterName;
 
   b.align('center')
     .bold(true)

@@ -877,7 +877,7 @@ export const ComandasView: React.FC = () => {
                   { key: 'classicos', label: 'Clássicos' },
                   { key: 'sem_alcool', label: 'Sem Álcool' },
                   { key: 'experiencias', label: 'Experiências' },
-                  { key: 'doses', label: 'Doses' },
+                  { key: 'doses', label: 'Novidades' },
                   { key: 'cervejas', label: 'Cervejas' },
                   { key: 'petiscos', label: 'Petiscos' },
                 ].map((c) => (

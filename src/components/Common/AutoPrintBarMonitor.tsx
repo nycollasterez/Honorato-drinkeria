@@ -87,7 +87,7 @@ export const AutoPrintBarMonitor: React.FC = () => {
               productName: item.productName,
               quantity: item.quantity - prevQty,
               notes: item.notes,
-              addedBy: item.addedBy,
+              addedBy: (item as { addedBy?: string }).addedBy,
             });
           }
           knownItemsRef.current.set(key, item.quantity);

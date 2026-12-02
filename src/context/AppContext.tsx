@@ -52,8 +52,10 @@ interface AppContextType {
     comandaId: string,
     paymentMethod: PaymentMethod,
     paymentSplits?: PaymentSplit[],
-    amountReceived?: number
-  ) => void;
+    amountReceived?: number,
+    discountAmount?: number,
+    partialAmount?: number
+  ) => { status: 'partial' | 'paid'; remaining: number; paidNow: number };
 
   // Settings & Configuration
   clearComandasOnCashClose: boolean;
@@ -974,20 +976,37 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     comandaId: string,
     paymentMethod: PaymentMethod,
     paymentSplits?: PaymentSplit[],
-    amountReceived?: number
-  ) => {
+    amountReceived?: number,
+    discountAmount = 0,
+    partialAmount?: number
+  ): { status: 'partial' | 'paid'; remaining: number; paidNow: number } => {
     const comanda = comandas.find((c) => c.id === comandaId);
-    if (!comanda || comanda.status === 'paga') return;
+    if (!comanda || comanda.status === 'paga') {
+      return { status: 'paid', remaining: 0, paidNow: 0 };
+    }
 
     const subtotal = comanda.items.reduce((acc, i) => acc + i.unitPrice * i.quantity, 0);
     const serviceCharge = comanda.includeServiceCharge
       ? (subtotal * comanda.serviceChargePercent) / 100
       : 0;
-    const totalAmount = subtotal + serviceCharge;
+    const grossTotal = subtotal + serviceCharge;
+    const effectiveDiscount = Math.max(0, Math.min(grossTotal, discountAmount || comanda.discountAmount || 0));
+    const netTotal = Math.max(0, grossTotal - effectiveDiscount);
+
+    const alreadyPaid = comanda.paidSoFar || 0;
+    const remainingBefore = Math.max(0, netTotal - alreadyPaid);
+    const amountPayingNow =
+      partialAmount !== undefined && partialAmount > 0
+        ? Math.min(remainingBefore, partialAmount)
+        : remainingBefore;
+
+    const newPaidSoFar = alreadyPaid + amountPayingNow;
+    const remainingAfter = Math.max(0, netTotal - newPaidSoFar);
+    const isFullyPaid = remainingAfter <= 0.01;
 
     const changeGiven =
-      paymentMethod === 'dinheiro' && amountReceived && amountReceived > totalAmount
-        ? amountReceived - totalAmount
+      paymentMethod === 'dinheiro' && amountReceived && amountReceived > amountPayingNow
+        ? amountReceived - amountPayingNow
         : 0;
 
     const nowIso = new Date().toISOString();
@@ -998,15 +1017,17 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       ? comanda.customerName.trim()
       : undefined;
 
+    const baseDesc = customerName ? `Comanda ${comanda.number} · Cliente: ${customerName}` : `Comanda ${comanda.number}`;
+
     const newTx: Transaction = {
       id: `tx-${Date.now()}`,
       comandaId: comanda.id,
       comandaNumber: comanda.number,
       customerName,
       type: 'comanda_fechada',
-      description: customerName ? `Comanda ${comanda.number} · Cliente: ${customerName}` : `Comanda ${comanda.number}`,
-      amount: totalAmount,
-      serviceChargeAmount: serviceCharge,
+      description: isFullyPaid ? baseDesc : `${baseDesc} (Parcial)`,
+      amount: amountPayingNow,
+      serviceChargeAmount: isFullyPaid ? serviceCharge : 0,
       paymentMethod,
       paymentSplits,
       amountReceived,
@@ -1019,43 +1040,61 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       })),
     };
 
-    // Gera e arquiva a Via do Estabelecimento com validade de 30 dias
-    const newReceipt: EstablishmentReceipt = {
-      id: `rec-${Date.now()}`,
-      transactionId: newTx.id,
-      comandaId: comanda.id,
-      comandaNumber: comanda.number,
-      identifier: `Comanda ${comanda.number}`,
-      customerName,
-      createdAt: nowIso,
-      expiresAt: expiresIso,
-      items: comanda.items.map((i) => ({
-        name: i.productName,
-        quantity: i.quantity,
-        price: i.unitPrice,
-      })),
-      subtotal,
-      serviceCharge,
-      totalAmount,
-      paymentMethod,
-      paymentSplits,
-      amountReceived,
-      changeGiven,
-      authCode,
-    };
+    if (isFullyPaid) {
+      // Gera e arquiva a Via do Estabelecimento com validade de 30 dias
+      const newReceipt: EstablishmentReceipt = {
+        id: `rec-${Date.now()}`,
+        transactionId: newTx.id,
+        comandaId: comanda.id,
+        comandaNumber: comanda.number,
+        identifier: `Comanda ${comanda.number}`,
+        customerName,
+        createdAt: nowIso,
+        expiresAt: expiresIso,
+        items: comanda.items.map((i) => ({
+          name: i.productName,
+          quantity: i.quantity,
+          price: i.unitPrice,
+        })),
+        subtotal,
+        serviceCharge,
+        totalAmount: netTotal,
+        paymentMethod: alreadyPaid > 0 ? 'misto' : paymentMethod,
+        paymentSplits,
+        amountReceived,
+        changeGiven,
+        authCode,
+      };
+      setEstablishmentReceipts((prev) => [newReceipt, ...prev]);
+    }
 
-    setEstablishmentReceipts((prev) => [newReceipt, ...prev]);
     setTransactions((prev) => [newTx, ...prev]);
 
     setComandas((prev) =>
       prev.map((c) => {
         if (c.id !== comandaId) return c;
+        const prevPartials = c.partialPayments || [];
+        const updatedPartials = [
+          ...prevPartials,
+          { id: `pp-${Date.now()}`, method: paymentMethod, amount: amountPayingNow, timestamp: nowIso },
+        ];
+        if (isFullyPaid) {
+          return {
+            ...c,
+            status: 'paga',
+            closedAt: nowIso,
+            discountAmount: effectiveDiscount,
+            paidSoFar: newPaidSoFar,
+            partialPayments: updatedPartials,
+            paymentMethod: alreadyPaid > 0 ? 'misto' : paymentMethod,
+            totalPaid: netTotal,
+          };
+        }
         return {
           ...c,
-          status: 'paga',
-          closedAt: nowIso,
-          paymentMethod,
-          totalPaid: totalAmount,
+          discountAmount: effectiveDiscount,
+          paidSoFar: newPaidSoFar,
+          partialPayments: updatedPartials,
         };
       })
     );
@@ -1067,31 +1106,38 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           byPayment[sp.method] = (byPayment[sp.method] || 0) + sp.amount;
         });
       } else {
-        byPayment[paymentMethod] = (byPayment[paymentMethod] || 0) + totalAmount;
+        byPayment[paymentMethod] = (byPayment[paymentMethod] || 0) + amountPayingNow;
       }
 
       const additionalCash =
         paymentMethod === 'dinheiro'
-          ? totalAmount
+          ? amountPayingNow
           : paymentSplits?.find((s) => s.method === 'dinheiro')?.amount || 0;
 
       return {
         ...prev,
         currentCashBalance: prev.currentCashBalance + additionalCash,
-        totalRevenue: prev.totalRevenue + totalAmount,
-        totalServiceCharge: prev.totalServiceCharge + serviceCharge,
+        totalRevenue: prev.totalRevenue + amountPayingNow,
+        totalServiceCharge: prev.totalServiceCharge + (isFullyPaid ? serviceCharge : 0),
         byPaymentMethod: byPayment,
       };
     });
 
     notifyRealtimeChange();
 
-    // Sync com HostGator MySQL
-    hostgatorApi.closeComandaAndPay(comandaId, paymentMethod, paymentSplits, amountReceived).then(() => {
-      notifyRealtimeChange();
-    }).catch((err) => {
-      console.warn('HostGator offline/fallback:', err);
-    });
+    if (isFullyPaid) {
+      hostgatorApi.closeComandaAndPay(comandaId, alreadyPaid > 0 ? 'misto' : paymentMethod, paymentSplits, amountReceived).then(() => {
+        notifyRealtimeChange();
+      }).catch((err) => {
+        console.warn('HostGator offline/fallback:', err);
+      });
+    }
+
+    return {
+      status: isFullyPaid ? 'paid' : 'partial',
+      remaining: isFullyPaid ? 0 : remainingAfter,
+      paidNow: amountPayingNow,
+    };
   };
 
   const registerDirectSale = (

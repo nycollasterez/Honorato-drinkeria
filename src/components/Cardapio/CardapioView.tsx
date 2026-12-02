@@ -52,8 +52,11 @@ export const CardapioView: React.FC = () => {
     if (!Array.isArray(products)) return [];
     return products.filter((item) => {
       if (!item) return false;
-      // Requisito: Tirar doses e destilados do cardápio
-      if (item.category === 'doses') return false;
+      // Ocultar drinks em falta / indisponíveis do cardápio
+      if (!item.isAvailable) return false;
+      if ((!item.recipeIngredients || item.recipeIngredients.length === 0) && item.stock <= 0) {
+        return false;
+      }
       if (selectedCategory !== 'all' && item.category !== selectedCategory) {
         return false;
       }
@@ -266,6 +269,26 @@ export const CardapioView: React.FC = () => {
             })}
           </div>
         )}
+
+        {/* Sobre Nós */}
+        <section className="mt-14 max-w-3xl mx-auto bg-[#13192f]/90 border border-[#ff5a1f]/30 rounded-2xl p-6 sm:p-10 text-center space-y-4 shadow-xl">
+          <div className="space-y-1">
+            <span className="text-[10px] uppercase tracking-[0.25em] text-[#ff5a1f] font-bold block">
+              Nossa Essência
+            </span>
+            <h2 className="font-editorial text-xl sm:text-2xl font-bold text-white tracking-wide">
+              Sobre Nós
+            </h2>
+          </div>
+
+          <p className="text-xs sm:text-sm text-neutral-200 leading-relaxed sm:leading-loose font-normal">
+            Aqui, cada drink tem uma história e você faz parte dela, não servimos apenas bebidas, servimos experiências que despertam memórias, criam conexões e transformam momentos simples em algo inesquecível. Cada ingrediente foi escolhido com cuidado, cada receita foi pensada para surpreender, e cada detalhe carrega a essência do artesanal, do feito à mão, do feito com alma. Nossos sabores são um convite: para desacelerar, brindar, sorrir e sentir... do doce que abraça ao cítrico que desperta, do clássico reinventado ao autoral inesperado existe um drink perfeito esperando por você, sinta o aroma, observe as cores, prove sem pressa, porque mais do que um cardápio, isso aqui é uma experiência, e hoje, ela começa com você.
+          </p>
+
+          <p className="font-editorial italic text-base sm:text-lg text-[#ff5a1f] font-bold pt-1">
+            Saúde!!
+          </p>
+        </section>
 
         {/* Minimal Footer */}
         <footer className="mt-14 pt-6 border-t border-[#1f2945] text-center text-xs text-neutral-400 space-y-1">

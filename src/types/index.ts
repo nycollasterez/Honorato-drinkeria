@@ -77,6 +77,9 @@ export interface Comanda {
   notes?: string;
   includeServiceCharge: boolean; // Taxa de serviço (desativada por padrão)
   serviceChargePercent: number; // 0% padrão
+  discountAmount?: number; // Desconto aplicado em R$
+  paidSoFar?: number; // Soma já paga em pagamentos parciais
+  partialPayments?: { id: string; method: PaymentMethod; amount: number; timestamp: string }[];
   paymentMethod?: PaymentMethod;
   totalPaid?: number;
 }

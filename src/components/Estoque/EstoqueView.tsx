@@ -967,7 +967,7 @@ export const EstoqueView: React.FC = () => {
                     <option value="classicos">3. Clássicos</option>
                     <option value="sem_alcool">4. Sem Álcool</option>
                     <option value="experiencias">5. Experiências</option>
-                    <option value="doses">Doses</option>
+                    <option value="doses">Novidades</option>
                     <option value="cervejas">Cervejas</option>
                     <option value="vinhos">Vinhos</option>
                     <option value="petiscos">Petiscos</option>
