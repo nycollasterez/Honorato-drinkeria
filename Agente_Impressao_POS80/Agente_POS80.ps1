@@ -126,9 +126,9 @@ while ($listener.IsListening) {
         $path = $request.Url.AbsolutePath.ToLower()
 
         if ($request.HttpMethod -eq "GET" -and $path -eq "/status") {
-            $target = (Resolve-TargetPrinter -RequestedName $DefaultPrinter)
+            $target = $script:CachedPrinter
             $safeTarget = if ($target) { $target.Replace('\', '\\').Replace('"', '\"') } else { "" }
-            $json = "{`"success`":true,`"printer`":`"$safeTarget`",`"version`":`"1.0`"}"
+            $json = "{`"success`":true,`"printer`":`"$safeTarget`",`"version`":`"1.1`"}"
             $buf = [System.Text.Encoding]::UTF8.GetBytes($json)
             $response.ContentType = "application/json; charset=utf-8"
             $response.StatusCode = 200
@@ -143,7 +143,13 @@ while ($listener.IsListening) {
             $reader.Close()
 
             $payload = $body | ConvertFrom-Json
-            $printerToUse = Resolve-TargetPrinter -RequestedName $payload.printerName
+            $printerToUse = if ($payload.printerName -and $payload.printerName -eq $DefaultPrinter -and $script:CachedPrinter) {
+                $script:CachedPrinter
+            } elseif ($script:CachedPrinter -and -not $payload.printerName) {
+                $script:CachedPrinter
+            } else {
+                $script:CachedPrinter
+            }
             $bytes = [System.Convert]::FromBase64String($payload.rawBase64)
 
             $ok = [RawPrinterHelper]::SendBytesToPrinter($printerToUse, $bytes)

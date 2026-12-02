@@ -613,12 +613,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       syncComandasFast();
       syncWithHostgator();
 
-      // Intervalos calmos para não sobrecarregar a hospedagem compartilhada
+      // Sincronização rápida de comandas a cada 4 segundos para impressão ágil no bar
       fastInterval = setInterval(() => {
         if (typeof document !== 'undefined' && document.visibilityState === 'visible') {
           syncComandasFast();
         }
-      }, 10000);
+      }, 4000);
 
       fullInterval = setInterval(() => {
         if (typeof document !== 'undefined' && document.visibilityState === 'visible') {
