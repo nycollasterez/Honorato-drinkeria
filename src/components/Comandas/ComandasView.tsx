@@ -22,6 +22,7 @@ import {
   Minus,
   ArrowLeft,
   ListFilter,
+  ArrowRightLeft,
 } from 'lucide-react';
 
 export const ComandasView: React.FC = () => {
@@ -31,6 +32,7 @@ export const ComandasView: React.FC = () => {
     openComanda,
     addItemToComanda,
     removeItemFromComanda,
+    transferItemBetweenComandas,
     updateComandaStatus,
     cancelComanda,
     clearComandasOnCashClose,
@@ -52,6 +54,16 @@ export const ComandasView: React.FC = () => {
   const [isHistoryModalOpen, setIsHistoryModalOpen] = useState<boolean>(false);
   const [isCancelModalOpen, setIsCancelModalOpen] = useState<boolean>(false);
   const [cancelReason, setCancelReason] = useState<string>('');
+
+  // Transfer item modal state
+  const [transferItemData, setTransferItemData] = useState<{
+    sourceComandaId: string;
+    itemId: string;
+    productName: string;
+    maxQty: number;
+  } | null>(null);
+  const [transferTargetComandaId, setTransferTargetComandaId] = useState<string>('');
+  const [transferQuantity, setTransferQuantity] = useState<number>(1);
 
   // New comanda form state (1 to 100 selector)
   const [selectedNumber, setSelectedNumber] = useState<number>(1);
@@ -111,15 +123,18 @@ export const ComandasView: React.FC = () => {
 
   // Filtered comandas (with option: Limpar visualização das comandas ao fechar o caixa)
   const filteredComandas = useMemo(() => {
+    const todayLocal = new Date().toLocaleDateString('pt-BR');
     return comandas.filter((c) => {
-      // Regra do Requisito 3: "Limpar visualização das comandas ao fechar o caixa"
+      // Regra: Comandas pagas ou canceladas de hoje / sessão atual aparecem na aba; turnos anteriores ficam no Histórico
       if (clearComandasOnCashClose) {
         const isCurrentSession =
           c.cashRegisterSessionId &&
           cashRegister.sessionId &&
           c.cashRegisterSessionId === cashRegister.sessionId;
+        const refDate = c.closedAt || c.openedAt;
+        const isToday = refDate ? new Date(refDate).toLocaleDateString('pt-BR') === todayLocal : false;
         const isPending = c.status === 'aberta' || c.status === 'fechando';
-        if (!isCurrentSession && !isPending) {
+        if (!isCurrentSession && !isToday && !isPending) {
           return false;
         }
       }
@@ -620,19 +635,51 @@ export const ComandasView: React.FC = () => {
                             </span>
                           </div>
 
-                          <div className="flex items-center gap-3 shrink-0">
+                          <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
                             <span className="font-bold text-white font-mono">
                               {formatPrice(item.unitPrice * item.quantity)}
                             </span>
 
                             {activeComanda.status !== 'paga' && activeComanda.status !== 'cancelada' && (
-                              <button
-                                onClick={() => removeItemFromComanda(activeComanda.id, item.id)}
-                                className="p-1 text-neutral-400 hover:text-red-400 hover:bg-[#202b50] rounded transition-colors"
-                                title="Cancelar / Estornar Item"
-                              >
-                                <Trash2 className="w-4 h-4" />
-                              </button>
+                              <>
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    const otherOpen = comandas.find(
+                                      (c) =>
+                                        c.id !== activeComanda.id &&
+                                        (c.status === 'aberta' || c.status === 'fechando')
+                                    );
+                                    setTransferItemData({
+                                      sourceComandaId: activeComanda.id,
+                                      itemId: item.id,
+                                      productName: item.productName,
+                                      maxQty: item.quantity,
+                                    });
+                                    setTransferTargetComandaId(otherOpen?.id || '');
+                                    setTransferQuantity(1);
+                                  }}
+                                  className="px-2 py-1 text-[10px] font-semibold bg-[#1a2342] hover:bg-[#253257] border border-[#253257] text-sky-300 hover:text-white rounded flex items-center gap-1 cursor-pointer transition-colors"
+                                  title="Transferir item para outra comanda"
+                                >
+                                  <ArrowRightLeft className="w-3 h-3" />
+                                  <span className="hidden sm:inline">Transferir</span>
+                                </button>
+
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    if (confirm(`Cancelar o item "${item.quantity}x ${item.productName}" da Comanda ${activeComanda.number}?`)) {
+                                      removeItemFromComanda(activeComanda.id, item.id);
+                                    }
+                                  }}
+                                  className="px-2 py-1 text-[10px] font-semibold bg-rose-950/40 hover:bg-rose-900/60 border border-rose-500/40 text-rose-300 hover:text-white rounded flex items-center gap-1 cursor-pointer transition-colors"
+                                  title="Cancelar item pedido errado"
+                                >
+                                  <Trash2 className="w-3 h-3" />
+                                  <span className="hidden sm:inline">Cancelar</span>
+                                </button>
+                              </>
                             )}
                           </div>
                         </div>
@@ -655,10 +702,31 @@ export const ComandasView: React.FC = () => {
                     </div>
                   )}
 
+                  {(activeComanda.discountAmount || 0) > 0 && (
+                    <div className="flex justify-between text-emerald-400 text-[11px]">
+                      <span>Desconto aplicado:</span>
+                      <span className="font-mono">-{formatPrice(activeComanda.discountAmount)}</span>
+                    </div>
+                  )}
+
+                  {(activeComanda.paidSoFar || 0) > 0 && activeComanda.status !== 'paga' && (
+                    <div className="flex justify-between text-emerald-400 text-[11px] font-semibold">
+                      <span>Já Pago (Parcial):</span>
+                      <span className="font-mono">-{formatPrice(activeComanda.paidSoFar)}</span>
+                    </div>
+                  )}
+
                   <div className="flex justify-between items-center text-sm sm:text-base font-bold text-white pt-2 border-t border-[#1f2945]">
-                    <span>TOTAL:</span>
+                    <span>{(activeComanda.paidSoFar || 0) > 0 && activeComanda.status !== 'paga' ? 'RESTANTE A PAGAR:' : 'TOTAL:'}</span>
                     <span className="font-mono text-lg text-orange-400">
-                      {formatPrice(activeComanda.status === 'paga' && activeComanda.includeServiceCharge ? totalAmount : subtotal)}
+                      {formatPrice(
+                        Math.max(
+                          0,
+                          (activeComanda.status === 'paga' && activeComanda.includeServiceCharge ? totalAmount : subtotal) -
+                            (activeComanda.discountAmount || 0) -
+                            (activeComanda.status !== 'paga' ? activeComanda.paidSoFar || 0 : 0)
+                        )
+                      )}
                     </span>
                   </div>
                 </div>
@@ -1001,6 +1069,114 @@ export const ComandasView: React.FC = () => {
             setActiveView('caixa');
           }}
         />
+      )}
+
+      {/* Modal: Transferir Item entre Comandas */}
+      {transferItemData && (
+        <div className="fixed inset-0 z-50 bg-[#0c1122]/85 backdrop-blur-sm flex items-center justify-center p-4">
+          <div className="bg-[#13192f] border border-[#253257] w-full max-w-md p-5 sm:p-6 space-y-4 rounded-xl shadow-2xl text-white">
+            <div className="flex justify-between items-center border-b border-[#1f2945] pb-3">
+              <h3 className="font-editorial text-lg font-bold flex items-center gap-2">
+                <ArrowRightLeft className="w-4 h-4 text-[#ff5a1f]" />
+                <span>Transferir Item</span>
+              </h3>
+              <button
+                type="button"
+                onClick={() => setTransferItemData(null)}
+                className="text-neutral-300 hover:text-white cursor-pointer"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <div className="space-y-4 text-xs">
+              <p className="text-neutral-300">
+                Item: <strong className="text-white">{transferItemData.productName}</strong>
+              </p>
+
+              {transferItemData.maxQty > 1 && (
+                <div>
+                  <label className="block text-neutral-300 font-semibold mb-1">
+                    Quantidade a transferir (máx. {transferItemData.maxQty}):
+                  </label>
+                  <input
+                    type="number"
+                    min={1}
+                    max={transferItemData.maxQty}
+                    value={transferQuantity}
+                    onChange={(e) =>
+                      setTransferQuantity(Math.max(1, Math.min(transferItemData.maxQty, parseInt(e.target.value, 10) || 1)))
+                    }
+                    className="w-full bg-[#0c1122] border border-[#253257] p-2.5 text-white font-mono rounded"
+                  />
+                </div>
+              )}
+
+              <div>
+                <label className="block text-neutral-300 font-semibold mb-1.5">
+                  Comanda de Destino (aberta):
+                </label>
+                {comandas.filter(
+                  (c) =>
+                    c.id !== transferItemData.sourceComandaId &&
+                    (c.status === 'aberta' || c.status === 'fechando')
+                ).length === 0 ? (
+                  <p className="text-amber-300 p-3 bg-[#0c1122] border border-[#253257] rounded">
+                    Nenhuma outra comanda aberta no momento. Abra uma comanda de destino primeiro.
+                  </p>
+                ) : (
+                  <select
+                    value={transferTargetComandaId}
+                    onChange={(e) => setTransferTargetComandaId(e.target.value)}
+                    className="w-full bg-[#0c1122] border border-[#253257] p-2.5 text-white rounded"
+                  >
+                    {comandas
+                      .filter(
+                        (c) =>
+                          c.id !== transferItemData.sourceComandaId &&
+                          (c.status === 'aberta' || c.status === 'fechando')
+                      )
+                      .map((c) => {
+                        const cname = getCustomerDisplayName(c);
+                        return (
+                          <option key={c.id} value={c.id}>
+                            Comanda {c.number}{cname ? ` · ${cname}` : ''}
+                          </option>
+                        );
+                      })}
+                  </select>
+                )}
+              </div>
+
+              <div className="flex gap-2 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setTransferItemData(null)}
+                  className="w-1/2 py-2.5 border border-[#253257] text-neutral-300 hover:bg-[#1a2342] rounded cursor-pointer"
+                >
+                  Cancelar
+                </button>
+                <button
+                  type="button"
+                  disabled={!transferTargetComandaId}
+                  onClick={() => {
+                    if (!transferTargetComandaId) return;
+                    transferItemBetweenComandas(
+                      transferItemData.sourceComandaId,
+                      transferItemData.itemId,
+                      transferTargetComandaId,
+                      transferQuantity
+                    );
+                    setTransferItemData(null);
+                  }}
+                  className="w-1/2 py-2.5 bg-[#ff5a1f] hover:bg-[#ff723f] disabled:opacity-40 text-white font-bold uppercase tracking-wider rounded cursor-pointer"
+                >
+                  Confirmar Transferência
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
       )}
 
       {/* Comandas History Modal */}

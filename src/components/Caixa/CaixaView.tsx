@@ -129,15 +129,16 @@ export const CaixaView: React.FC = () => {
 
   // Comandas finalizadas como pagas hoje (ou na sessão atual)
   const paidComandasToday = useMemo(() => {
-    const todayStr = new Date().toISOString().split('T')[0];
+    const todayLocal = new Date().toLocaleDateString('pt-BR');
     return comandas
       .filter((c) => {
         if (c.status !== 'paga') return false;
         if (cashRegister.sessionId && c.cashRegisterSessionId === cashRegister.sessionId) {
           return true;
         }
-        const closedDay = (c.closedAt || c.openedAt || '').split('T')[0];
-        return closedDay === todayStr;
+        const refDate = c.closedAt || c.openedAt;
+        if (!refDate) return false;
+        return new Date(refDate).toLocaleDateString('pt-BR') === todayLocal;
       })
       .sort((a, b) => new Date(b.closedAt || b.openedAt).getTime() - new Date(a.closedAt || a.openedAt).getTime());
   }, [comandas, cashRegister.sessionId]);
@@ -646,7 +647,10 @@ export const CaixaView: React.FC = () => {
                     {pendingComandas.map((cmd) => {
                       const isSelected = selectedComandaToPay?.id === cmd.id;
                       const sub = cmd.items.reduce((acc, i) => acc + i.unitPrice * i.quantity, 0);
-                      const tot = cmd.includeServiceCharge ? sub + (sub * cmd.serviceChargePercent) / 100 : sub;
+                      const gross = cmd.includeServiceCharge ? sub + (sub * cmd.serviceChargePercent) / 100 : sub;
+                      const paidSoFar = cmd.paidSoFar || 0;
+                      const disc = cmd.discountAmount || 0;
+                      const rem = Math.max(0, gross - disc - paidSoFar);
 
                       return (
                         <div
@@ -671,12 +675,17 @@ export const CaixaView: React.FC = () => {
                             </div>
                             <p className="text-[10px] text-neutral-300">
                               {cmd.items.length} itens consumidos
+                              {paidSoFar > 0 && (
+                                <span className="ml-2 text-emerald-400 font-semibold">
+                                  · Já pago: {formatPrice(paidSoFar)}
+                                </span>
+                              )}
                             </p>
                           </div>
 
                           <div className="text-right">
                             <span className="text-base font-bold text-white block font-mono">
-                              {formatPrice(tot)}
+                              {formatPrice(rem)}
                             </span>
                             <span
                               className={`text-[10px] uppercase font-bold px-2 py-0.5 border rounded ${

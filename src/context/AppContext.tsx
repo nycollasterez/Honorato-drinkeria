@@ -46,6 +46,12 @@ interface AppContextType {
   cancelComanda: (comandaId: string, reason: string, cancelledBy?: string) => void;
   addItemToComanda: (comandaId: string, productId: string, quantity: number, notes?: string) => void;
   removeItemFromComanda: (comandaId: string, itemId: string) => void;
+  transferItemBetweenComandas: (
+    sourceComandaId: string,
+    itemId: string,
+    targetComandaId: string,
+    quantityToTransfer: number
+  ) => void;
   updateComandaStatus: (comandaId: string, status: ComandaStatus) => void;
   toggleServiceCharge: (comandaId: string) => void;
   closeComandaAndPay: (
@@ -487,12 +493,26 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           return ageMs < 300000;
         }).map(sanitizeCmd);
 
-        // Se a comanda existir no servidor e localmente, mantém os itens mais recentes
+        // Se a comanda existir no servidor e localmente, mantém os itens mais recentes e pagamentos parciais
+        let savedPartials: Record<string, { discountAmount?: number; paidSoFar?: number; partialPayments?: Comanda['partialPayments'] }> = {};
+        try {
+          const rawP = localStorage.getItem('honorato_partial_payments_v1');
+          if (rawP) savedPartials = JSON.parse(rawP);
+        } catch {}
+
         const mergedServer = serverComandas.map((serverCmd) => {
           const localCmd = prevComandas.find((c) => c.id === serverCmd.id);
-          const baseCmd = localCmd && localCmd.items.length > serverCmd.items.length
-            ? { ...serverCmd, items: localCmd.items }
-            : serverCmd;
+          const storedP = savedPartials[serverCmd.id];
+          const baseCmd: Comanda = {
+            ...serverCmd,
+            items:
+              localCmd && localCmd.items.length > serverCmd.items.length
+                ? localCmd.items
+                : serverCmd.items,
+            discountAmount: localCmd?.discountAmount ?? storedP?.discountAmount ?? serverCmd.discountAmount,
+            paidSoFar: localCmd?.paidSoFar ?? storedP?.paidSoFar ?? serverCmd.paidSoFar,
+            partialPayments: localCmd?.partialPayments ?? storedP?.partialPayments ?? serverCmd.partialPayments,
+          };
           return sanitizeCmd(baseCmd);
         });
 
@@ -936,6 +956,71 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     });
   };
 
+  const transferItemBetweenComandas = (
+    sourceComandaId: string,
+    itemId: string,
+    targetComandaId: string,
+    quantityToTransfer: number
+  ) => {
+    if (sourceComandaId === targetComandaId) return;
+    const sourceCmd = comandas.find((c) => c.id === sourceComandaId);
+    const targetCmd = comandas.find((c) => c.id === targetComandaId);
+    if (!sourceCmd || !targetCmd) return;
+    const sourceItem = sourceCmd.items.find((i) => i.id === itemId);
+    if (!sourceItem) return;
+
+    const moveQty = Math.max(1, Math.min(sourceItem.quantity, quantityToTransfer));
+    const remainingQty = sourceItem.quantity - moveQty;
+    const newItemId = `item-tr-${Date.now()}-${Math.random().toString(36).substring(2, 5)}`;
+    const transferredItem: ComandaItem = {
+      ...sourceItem,
+      id: newItemId,
+      quantity: moveQty,
+      addedAt: new Date().toISOString(),
+    };
+
+    setComandas((prev) =>
+      prev.map((c) => {
+        if (c.id === sourceComandaId) {
+          return {
+            ...c,
+            items:
+              remainingQty > 0
+                ? c.items.map((i) => (i.id === itemId ? { ...i, quantity: remainingQty } : i))
+                : c.items.filter((i) => i.id !== itemId),
+          };
+        }
+        if (c.id === targetComandaId) {
+          return {
+            ...c,
+            items: [...c.items, transferredItem],
+            status: c.status === 'fechando' ? 'aberta' : c.status,
+          };
+        }
+        return c;
+      })
+    );
+
+    notifyRealtimeChange();
+
+    // Sync com HostGator MySQL (sem alterar estoque pois é apenas transferência entre comandas)
+    (async () => {
+      try {
+        await hostgatorApi.removeItemFromComanda(sourceComandaId, itemId);
+        if (remainingQty > 0) {
+          await hostgatorApi.addItemToComanda(sourceComandaId, {
+            ...sourceItem,
+            quantity: remainingQty,
+          });
+        }
+        await hostgatorApi.addItemToComanda(targetComandaId, transferredItem);
+        notifyRealtimeChange();
+      } catch (err) {
+        console.warn('HostGator transfer fallback:', err);
+      }
+    })();
+  };
+
   const updateComandaStatus = (comandaId: string, status: ComandaStatus) => {
     setComandas((prev) =>
       prev.map((c) => {
@@ -1078,6 +1163,20 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           ...prevPartials,
           { id: `pp-${Date.now()}`, method: paymentMethod, amount: amountPayingNow, timestamp: nowIso },
         ];
+        try {
+          const rawP = localStorage.getItem('honorato_partial_payments_v1');
+          const mapP = rawP ? JSON.parse(rawP) : {};
+          if (isFullyPaid) {
+            delete mapP[comandaId];
+          } else {
+            mapP[comandaId] = {
+              discountAmount: effectiveDiscount,
+              paidSoFar: newPaidSoFar,
+              partialPayments: updatedPartials,
+            };
+          }
+          localStorage.setItem('honorato_partial_payments_v1', JSON.stringify(mapP));
+        } catch {}
         if (isFullyPaid) {
           return {
             ...c,
@@ -1626,6 +1725,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         cancelComanda,
         addItemToComanda,
         removeItemFromComanda,
+        transferItemBetweenComandas,
         updateComandaStatus,
         toggleServiceCharge,
         closeComandaAndPay,
