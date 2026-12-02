@@ -37,6 +37,10 @@ if ($method === 'GET') {
             'identifier' => $c['identifier'],
             'customerName' => $c['customer_name'] ?? '',
             'status' => $c['status'],
+            'cashRegisterSessionId' => $c['cash_register_session_id'] ?? null,
+            'cancellationReason' => $c['cancellation_reason'] ?? null,
+            'cancelledBy' => $c['cancelled_by'] ?? null,
+            'cancelledAt' => $c['cancelled_at'] ?? null,
             'openedAt' => $c['opened_at'],
             'closedAt' => $c['closed_at'],
             'notes' => $c['notes'] ?? '',
@@ -178,6 +182,25 @@ if ($method === 'POST') {
         $stmt = $pdo->prepare("UPDATE comandas SET status = ? WHERE id = ?");
         $stmt->execute([$status, $comandaId]);
         sendResponse(['updatedStatus' => $status]);
+    }
+
+    // 4B. Cancelar Comanda com Motivo
+    if ($action === 'cancel') {
+        $comandaId = $data['comandaId'] ?? null;
+        $reason = trim($data['reason'] ?? '');
+        $cancelledBy = trim($data['cancelledBy'] ?? 'Administrador');
+        if (!$comandaId) sendError('comandaId obrigatório');
+        $now = date('Y-m-d H:i:s');
+
+        $stmt = $pdo->prepare("UPDATE comandas SET status = 'cancelada', closed_at = ? WHERE id = ?");
+        $stmt->execute([$now, $comandaId]);
+
+        try {
+            $cStmt = $pdo->prepare("UPDATE comandas SET cancellation_reason = ?, cancelled_by = ?, cancelled_at = ? WHERE id = ?");
+            $cStmt->execute([$reason, $cancelledBy, $now, $comandaId]);
+        } catch (Exception $e) {}
+
+        sendResponse(['cancelled' => true, 'comandaId' => $comandaId]);
     }
 
     // 5. Alternar Taxa de Serviço
