@@ -111,6 +111,7 @@ const PAYMENT_LABELS: Record<PaymentMethod, string> = {
   cartao_credito: 'Cartao de Credito',
   cartao_debito: 'Cartao de Debito',
   dinheiro: 'Dinheiro Especie',
+  fiado: 'Fiado / Permuta',
   misto: 'Pagamento Misto',
 };
 
@@ -281,6 +282,7 @@ export function buildCashClosingEscPos(cashRegister: {
     cartao_debito: number;
     cartao_credito: number;
     dinheiro: number;
+    fiado?: number;
   };
   totalServiceCharge: number;
   totalRevenue: number;
@@ -305,7 +307,8 @@ export function buildCashClosingEscPos(cashRegister: {
     .row('Vendas PIX:', fmtPrice(cashRegister.byPaymentMethod.pix))
     .row('Vendas Debito:', fmtPrice(cashRegister.byPaymentMethod.cartao_debito))
     .row('Vendas Credito:', fmtPrice(cashRegister.byPaymentMethod.cartao_credito))
-    .row('Vendas Dinheiro:', fmtPrice(cashRegister.byPaymentMethod.dinheiro));
+    .row('Vendas Dinheiro:', fmtPrice(cashRegister.byPaymentMethod.dinheiro))
+    .row('Fiado / Permuta:', fmtPrice(cashRegister.byPaymentMethod.fiado || 0));
 
   if (cashRegister.totalServiceCharge > 0) {
     b.row('Taxa Servico (10%):', fmtPrice(cashRegister.totalServiceCharge));

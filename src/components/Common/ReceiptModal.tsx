@@ -40,6 +40,7 @@ export const ReceiptModal: React.FC<ReceiptModalProps> = ({
     cartao_credito: 'Cartão de Crédito',
     cartao_debito: 'Cartão de Débito',
     dinheiro: 'Dinheiro Espécie',
+    fiado: 'Fiado / Permuta',
     misto: 'Pagamento Misto / Dividido',
   };
 

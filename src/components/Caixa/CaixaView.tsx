@@ -849,12 +849,13 @@ export const CaixaView: React.FC = () => {
                           1. Escolha a Forma de Pagamento:
                         </span>
 
-                        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs">
+                        <div className="grid grid-cols-2 sm:grid-cols-5 gap-2 text-xs">
                           {[
                             { key: 'pix', label: 'PIX Instantâneo' },
                             { key: 'cartao_credito', label: 'Cartão Crédito' },
                             { key: 'cartao_debito', label: 'Cartão Débito' },
                             { key: 'dinheiro', label: 'Dinheiro Espécie' },
+                            { key: 'fiado', label: 'Fiado / Permuta' },
                           ].map((m) => (
                             <button
                               key={m.key}
@@ -977,6 +978,7 @@ export const CaixaView: React.FC = () => {
                               <option value="dinheiro">Dinheiro</option>
                               <option value="cartao_debito">Cartão Débito</option>
                               <option value="cartao_credito">Cartão Crédito</option>
+                              <option value="fiado">Fiado / Permuta</option>
                             </select>
                           </div>
 
@@ -1002,6 +1004,7 @@ export const CaixaView: React.FC = () => {
                               className="w-full bg-[#0c1122] border border-[#253257] p-2 text-white"
                             >
                               <option value="cartao_credito">Cartão Crédito</option>
+                              <option value="fiado">Fiado / Permuta</option>
                               <option value="cartao_debito">Cartão Débito</option>
                               <option value="pix">PIX</option>
                               <option value="dinheiro">Dinheiro</option>
@@ -1184,6 +1187,7 @@ export const CaixaView: React.FC = () => {
                         { key: 'dinheiro', label: 'Dinheiro' },
                         { key: 'cartao_debito', label: 'Débito' },
                         { key: 'cartao_credito', label: 'Crédito' },
+                        { key: 'fiado', label: 'Fiado / Permuta' },
                       ].map((m) => (
                         <button
                           key={m.key}
@@ -1680,6 +1684,10 @@ export const CaixaView: React.FC = () => {
                 <span className="text-neutral-300">Total Vendas em Dinheiro:</span>
                 <span className="font-mono text-white">{formatPrice(cashRegister.byPaymentMethod.dinheiro)}</span>
               </div>
+              <div className="flex justify-between py-1.5 border-b border-[#1f2945]">
+                <span className="text-neutral-300">Total em Fiado / Permuta:</span>
+                <span className="font-mono text-amber-300">{formatPrice(cashRegister.byPaymentMethod.fiado || 0)}</span>
+              </div>
               {cashRegister.totalServiceCharge > 0 && (
                 <div className="flex justify-between py-1.5 border-b border-[#1f2945]">
                   <span className="text-neutral-300">Taxa de Serviço Histórica (10%):</span>
@@ -1771,6 +1779,10 @@ export const CaixaView: React.FC = () => {
                 <div className="flex justify-between">
                   <span>Vendas Dinheiro:</span>
                   <span>{formatPrice(cashRegister.byPaymentMethod.dinheiro)}</span>
+                </div>
+                <div className="flex justify-between">
+                  <span>Fiado / Permuta:</span>
+                  <span>{formatPrice(cashRegister.byPaymentMethod.fiado || 0)}</span>
                 </div>
                 {cashRegister.totalServiceCharge > 0 && (
                   <div className="flex justify-between">

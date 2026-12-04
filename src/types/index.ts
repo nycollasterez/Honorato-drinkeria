@@ -84,7 +84,7 @@ export interface Comanda {
   totalPaid?: number;
 }
 
-export type PaymentMethod = 'pix' | 'cartao_credito' | 'cartao_debito' | 'dinheiro' | 'misto';
+export type PaymentMethod = 'pix' | 'cartao_credito' | 'cartao_debito' | 'dinheiro' | 'fiado' | 'misto';
 
 export interface PaymentSplit {
   method: PaymentMethod;
@@ -120,6 +120,7 @@ export interface CashRegisterState {
     cartao_credito: number;
     cartao_debito: number;
     dinheiro: number;
+    fiado?: number;
     misto: number;
   };
   totalServiceCharge: number;
@@ -143,6 +144,7 @@ export interface DailyClosingReport {
     cartao_credito: number;
     cartao_debito: number;
     dinheiro: number;
+    fiado?: number;
     misto: number;
   };
   topProductsSold: { name: string; quantity: number; totalRevenue: number }[];

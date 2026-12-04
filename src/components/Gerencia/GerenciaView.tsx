@@ -262,6 +262,7 @@ export const GerenciaView: React.FC = () => {
       pay.cartao_credito += r.byPaymentMethod.cartao_credito;
       pay.cartao_debito += r.byPaymentMethod.cartao_debito;
       pay.dinheiro += r.byPaymentMethod.dinheiro;
+      pay.fiado = (pay.fiado || 0) + (r.byPaymentMethod.fiado || 0);
       pay.misto += r.byPaymentMethod.misto;
 
       r.topProductsSold.forEach((p) => {
@@ -311,12 +312,13 @@ export const GerenciaView: React.FC = () => {
   // Payment method percentage breakdown
   const paymentBreakdown = useMemo(() => {
     const p = activeReportData.payments;
-    const total = (p.pix || 0) + (p.cartao_credito || 0) + (p.cartao_debito || 0) + (p.dinheiro || 0) || 1;
+    const total = (p.pix || 0) + (p.cartao_credito || 0) + (p.cartao_debito || 0) + (p.dinheiro || 0) + (p.fiado || 0) || 1;
     return [
       { key: 'pix', label: 'PIX', amount: p.pix || 0, pct: Math.round(((p.pix || 0) / total) * 100) },
       { key: 'credito', label: 'Cartão de Crédito', amount: p.cartao_credito || 0, pct: Math.round(((p.cartao_credito || 0) / total) * 100) },
       { key: 'debito', label: 'Cartão de Débito', amount: p.cartao_debito || 0, pct: Math.round(((p.cartao_debito || 0) / total) * 100) },
       { key: 'dinheiro', label: 'Dinheiro Físico', amount: p.dinheiro || 0, pct: Math.round(((p.dinheiro || 0) / total) * 100) },
+      { key: 'fiado', label: 'Fiado / Permuta', amount: p.fiado || 0, pct: Math.round(((p.fiado || 0) / total) * 100) },
     ];
   }, [activeReportData]);
 
@@ -806,6 +808,10 @@ export const GerenciaView: React.FC = () => {
               <div className="flex justify-between text-neutral-300">
                 <span>Cartão Crédito:</span>
                 <span className="font-mono text-white font-semibold">{formatPrice(cashRegister.byPaymentMethod.cartao_credito)}</span>
+              </div>
+              <div className="flex justify-between text-neutral-300">
+                <span>Fiado / Permuta:</span>
+                <span className="font-mono text-amber-300 font-semibold">{formatPrice(cashRegister.byPaymentMethod.fiado || 0)}</span>
               </div>
               <div className="flex justify-between text-neutral-300">
                 <span>Serviço Arrecadado (10%):</span>
